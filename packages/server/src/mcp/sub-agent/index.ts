@@ -139,8 +139,14 @@ export async function dispatchSubAgentTool(
     );
   }
 
+  const timeoutMs = (record.tools as SubAgentToolSpec[]).find(
+    (t) => t.name === toolName,
+  )?.timeoutMs;
   return handleAppCommand(target.session.windowState, target.windowId, {
     command: personaCommandFor(toolName),
+    // The app's spawn-time deadline, not the model's: a model that could set it could
+    // hold the turn open for as long as it liked.
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     // `personaId` is stamped by the server, last, so it wins over any argument of the
     // same name: the iframe must know *which* character is remembering, and a model
     // that can name one is a model that can write another character's memory.

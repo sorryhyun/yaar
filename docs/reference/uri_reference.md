@@ -102,11 +102,14 @@ rewrite who the persona has been all along; delete and respawn to recast).
 | Field | Type | Notes |
 |-------|------|-------|
 | `personaId` | `string` | Required. `[A-Za-z0-9][A-Za-z0-9_-]{0,63}` |
-| `systemPrompt` | `string` | Required, used verbatim. Max 20 000 chars |
+| `systemPrompt` | `string` | Required, used verbatim. Max 60 000 chars |
 | `tools` | `ToolSpec[]` | Optional. Omit for a tool-less sub-agent |
 | `model` | `string` | Optional model override |
 
-A `ToolSpec` is `{ name, description, input?: { param: "string" \| "number" \| "boolean" \| "object" \| "array" } }`.
+A `ToolSpec` is `{ name, description, input?: { param: "string" \| "number" \| "boolean" \| "object" \| "array" }, timeoutMs? }`.
+`timeoutMs` is how long the server waits for the app's `persona:{name}` handler (default: the
+ordinary app-command deadline, 30s; clamped to 180s) — for a handler that does real work first,
+such as messaging another persona and awaiting its `done` frame. The model never sees it.
 `name` and param names match `[A-Za-z][A-Za-z0-9_]{0,47}`. Limits: 12 tools,
 6 000 chars across all names/descriptions/param descriptions (they are replayed every turn).
 Calling a tool dispatches the app-protocol command `persona:{name}` to the app's own active

@@ -708,7 +708,8 @@ commands: {
 `persona:*` commands are hidden from your app agent's manifest. A tool is the right shape for a
 signal like `skip` (rather than a `[[skip]]` sentinel in the text) and the only shape for a lookup
 like `recall`, whose result must come back mid-generation. With no window open, a tool call returns
-an error result and the turn continues.
+an error result and the turn continues. A handler gets the ordinary 30s command deadline; one that
+waits on another persona's turn declares `timeoutMs` (max 180s) on that tool's spec.
 
 ## Anti-Patterns
 

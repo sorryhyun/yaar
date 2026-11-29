@@ -42,6 +42,9 @@ const TOOLS = [
     description: 'Save a lasting fact you learned about someone.',
     input: { fact: { type: 'string' as const } },
   },
+  // Answered only after another persona's turn, so it carries its own deadline —
+  // well past the harness's 150ms app-command default.
+  { name: 'delegate', description: 'Hand the work to a colleague.', timeoutMs: 2_000 },
 ];
 
 async function waitForPool(h: Harness) {
@@ -57,7 +60,9 @@ async function waitForPool(h: Harness) {
  * A booted session with one registered app window and one `protocol` sub-agent of
  * that app, spawned straight on the pool (the verb surface has its own tests).
  */
-async function bootSubAgentSession(opts: { answerWith?: unknown; silent?: boolean } = {}) {
+async function bootSubAgentSession(
+  opts: { answerWith?: unknown; silent?: boolean; answerAfterMs?: number } = {},
+) {
   const h = await boot();
   harness = h;
   const windowKey = h.seedIframeWindow('chitchats');
@@ -81,6 +86,9 @@ async function bootSubAgentSession(opts: { answerWith?: unknown; silent?: boolea
               },
             }
           : { kind: 'command' as const, result: opts.answerWith ?? { saved: true } };
+      if (response.kind === 'command' && opts.answerAfterMs) {
+        await new Promise((r) => setTimeout(r, opts.answerAfterMs));
+      }
       await h.client.deliver({
         type: ClientEventType.APP_PROTOCOL_RESPONSE,
         requestId: frame.requestId,
@@ -177,6 +185,19 @@ describe('S9 — a protocol sub-agent tool reaches its own app and comes back', 
 
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain('did not respond');
+  });
+
+  it("waits as long as the tool's spawn-time timeoutMs, and only that tool", async () => {
+    const { call } = await bootSubAgentSession({ answerAfterMs: 400, answerWith: { done: 1 } });
+
+    const slow = await call('delegate');
+    expect(slow.isError).toBeFalsy();
+    expect(textOf(slow)).toContain('done');
+
+    // Same app, same delay, no declared deadline: the ordinary default still applies.
+    const plain = await call('memorize', { fact: 'x' });
+    expect(plain.isError).toBe(true);
+    expect(textOf(plain)).toContain('did not respond');
   });
 
   it('refuses when the app has no open window on this monitor', async () => {

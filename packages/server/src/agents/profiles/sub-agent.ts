@@ -35,8 +35,12 @@ import type { AgentProfile } from './types.js';
 import { subordinateModel } from './model-tiers.js';
 import { SUB_AGENT_ROLE_PREFIX } from '@yaar/shared';
 
-/** Max characters of caller-supplied prompt accepted. Generous; a guard, not a budget. */
-export const MAX_SUB_AGENT_PROMPT_CHARS = 20_000;
+/**
+ * Max characters of caller-supplied prompt accepted. A guard, not a budget: a game master
+ * carrying its world's rules and lore runs past 20k, and the cost of a long prompt is the
+ * app's to weigh, not this cap's.
+ */
+export const MAX_SUB_AGENT_PROMPT_CHARS = 60_000;
 
 /** Sub-agent ids are used in URIs, keys, and role strings — keep them boring. */
 export const SUB_AGENT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -103,6 +107,14 @@ export interface SubAgentToolSpec {
   name: string;
   description: string;
   input?: Record<string, SubAgentToolParam>;
+  /**
+   * How long the server waits for the app's `persona:{name}` handler, in ms. Unset means
+   * the ordinary app-command deadline; the dispatch clamps it like any caller-supplied
+   * `timeoutMs`. It exists for a handler that does real work before answering — one that
+   * hands the call to another persona and waits for its turn. Not prompt material: the
+   * model never sees it, so {@link toolSpecChars} does not count it.
+   */
+  timeoutMs?: number;
 }
 
 /**
@@ -152,6 +164,14 @@ export function parseToolSpec(raw: unknown): { tool: SubAgentToolSpec } | { erro
       input[param] = parsed;
     }
     if (Object.keys(input).length > 0) tool.input = input;
+  }
+
+  if (entry.timeoutMs !== undefined) {
+    const t = entry.timeoutMs;
+    if (typeof t !== 'number' || !Number.isFinite(t) || t <= 0) {
+      return { error: `tool "${name}": "timeoutMs" must be a positive number of milliseconds.` };
+    }
+    tool.timeoutMs = t;
   }
 
   return { tool };

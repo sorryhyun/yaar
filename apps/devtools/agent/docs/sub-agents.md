@@ -42,3 +42,7 @@ Declare each `persona:*` command in `defineApp` with `replay: 'never'`; they are
 app agent's manifest. Prefer a tool (`skip`) over a sentinel in the reply text (`[[skip]]`), and
 use one for any lookup whose result must come back mid-turn (`recall`). With no window open, a
 tool call returns an error result and the turn continues.
+
+A handler has 30s to answer. One that waits on real work — messaging *another* persona and
+awaiting its `done` frame, so one character can delegate to another — declares
+`timeoutMs` (up to 180000) on that tool's spawn spec, and keeps its own watchdog under it.

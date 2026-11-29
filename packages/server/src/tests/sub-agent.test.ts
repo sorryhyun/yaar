@@ -219,6 +219,16 @@ describe('spawn-time tool specs', () => {
     });
   });
 
+  it('carries a spawn-time timeoutMs and refuses a nonsensical one', () => {
+    const parsed = parseToolSpec({ name: 'design', description: 'd', timeoutMs: 180_000 });
+    expect('tool' in parsed && parsed.tool.timeoutMs).toBe(180_000);
+    for (const bad of [0, -5, '180000', Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(parseToolSpec({ name: 'design', description: 'd', timeoutMs: bad })).toHaveProperty(
+        'error',
+      );
+    }
+  });
+
   it('refuses names and types that would not survive the round trip', () => {
     for (const bad of [
       { name: 'has space', description: 'd' },
