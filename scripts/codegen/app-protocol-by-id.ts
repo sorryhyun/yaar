@@ -1,18 +1,16 @@
 /**
  * Print an app's extracted protocol manifest to stdout as sorted JSON.
  *
- * Usage: bun scripts/codegen/app-protocol-by-id.ts <appId>
+ * Usage: bun scripts/codegen/app-protocol-by-id.ts <appId>   (apps/ or user-apps/)
  *
  * This is the same extraction pass the compiler runs, without the bundle step —
  * it is the fast acceptance test for protocol refactors: extract before, move
  * descriptors, extract after, diff.
  */
 
-import {
-  extractProtocolFromDir,
-  formatProtocolError,
-} from '../../packages/compiler/src/index.ts';
+import { extractProtocolFromDir, formatProtocolError } from '../../packages/compiler/src/index.ts';
 import { join } from 'node:path';
+import { resolveAppDir } from '../../packages/server/src/features/apps/roots.ts';
 
 const appId = process.argv[2];
 if (!appId) {
@@ -20,7 +18,13 @@ if (!appId) {
   process.exit(2);
 }
 
-const appRoot = join(import.meta.dir, '..', '..', 'apps', appId);
+// The same lookup the server and `build:apps` use — `apps/` first, then `user-apps/`
+// (workspace-aware) — so an installed app can be extracted as well as a bundled one.
+const appRoot = resolveAppDir(appId);
+if (!appRoot) {
+  console.error(`no app "${appId}" in apps/ or user-apps/`);
+  process.exit(2);
+}
 
 // Forwarded for the same reason `compile.ts` forwards it: a Zod `params` defers
 // to the schema fold, and the fold builds a throwaway bundle that must resolve
