@@ -192,7 +192,11 @@ export function toEnvelope(result: VerbResult): Record<string, unknown> {
 
   if (result.isError) {
     const errorTexts = textItems.map((t) => t.text);
-    return { ok: false, error: errorTexts.join('\n') };
+    // A refusal's typed half (`busy: true` from a persona `message`) is what lets a caller
+    // branch without matching the sentence, so it rides the error envelope as `details`.
+    return result.structuredContent !== undefined
+      ? { ok: false, error: errorTexts.join('\n'), details: result.structuredContent }
+      : { ok: false, error: errorTexts.join('\n') };
   }
 
   // Resource links → return as array of navigable link objects. An empty list is an empty

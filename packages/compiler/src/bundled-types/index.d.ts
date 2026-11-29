@@ -1902,7 +1902,11 @@ declare module '@bundled/yaar' {
    * failure the session recorded.
    */
   export function read<T = unknown>(uri: string, options?: YaarReadOptions): Promise<T>;
-  /** Execute an action on a yaar:// resource. */
+  /**
+   * Execute an action on a yaar:// resource. A refusal throws an `Error` whose `details`
+   * holds the server's typed half when it gave one — e.g. `{ busy: true, personaId }` from a
+   * persona `message` sent mid-turn.
+   */
   export function invoke<T = unknown>(uri: string, payload?: Record<string, unknown>): Promise<T>;
   /** List child resources under a yaar:// URI. */
   export function list<T = unknown>(uri: string): Promise<T>;

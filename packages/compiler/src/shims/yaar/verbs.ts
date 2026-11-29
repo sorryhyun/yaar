@@ -91,6 +91,9 @@ export async function read<T = unknown>(uri: string, options?: YaarReadOptions):
  * Invoke a verb. An **array** payload runs the same URI once per element, in order, as
  * one call — the payload-axis complement to brace expansion in the URI. It stops at the
  * first failure and names the index that failed.
+ *
+ * A refusal throws an `Error` whose `details` holds the server's typed half when it gave
+ * one — e.g. `{ busy: true, personaId }` from a persona `message` sent mid-turn.
  */
 export async function invoke<T = unknown>(
   uri: string,

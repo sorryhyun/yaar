@@ -684,7 +684,9 @@ await invoke(`yaar://apps/self/agents/${personaId}`, { action: 'message', conten
   `done` frame. Give each turn a watchdog.
 - **Spawn is idempotent and does not update the prompt.** An iframe reload re-runs spawn and gets
   the live persona back (`reused: true`) with its memory. Delete and respawn to recast.
-- **`message` rejects while a persona is mid-turn** (`busy: true`). Your app is the scheduler.
+- **`message` rejects while a persona is mid-turn** — the thrown error's `details` is
+  `{ busy: true, personaId }`, so branch on `(err as { details?: { busy?: boolean } }).details?.busy`,
+  not the message text. Your app is the scheduler.
 - **Persistence is yours.** Sub-agents end with the app's last window on the monitor, the monitor,
   or the session; replay history from `appDb`/`appStorage` into a respawn.
 

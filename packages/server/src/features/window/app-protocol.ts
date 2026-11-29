@@ -699,6 +699,11 @@ export async function handleAppCommand(
   windowState: WindowStateRegistry,
   windowId: string,
   payload: Record<string, unknown>,
+  /**
+   * Replaces the timeout's standing advice ("retry with a larger timeoutMs") for a caller
+   * that cannot act on it — a persona tool call, whose deadline the app fixed at spawn.
+   */
+  timeoutAdvice?: (seconds: number) => string,
 ): Promise<VerbResult> {
   const win = windowState.getWindow(windowId);
   if (!win) return error(`Window "${windowId}" not found.`);
@@ -751,12 +756,15 @@ export async function handleAppCommand(
     if (outcome.reason === 'cancelled')
       return error('The session ended before the app answered the command.');
     if (outcome.reason === 'closed') return error(windowClosedMessage(`\`${req.command}\``));
+    const seconds = Number((timeoutMs / 1000).toFixed(0));
     const message = withPresenceNote(
-      `App did not respond within ${(timeoutMs / 1000).toFixed(0)}s. If this command is ` +
-        'legitimately slow, retry with a larger ' +
-        (isPreviewWindow(win)
-          ? `wait: ${previewWaitHint('preview/command')}.`
-          : `timeoutMs (max ${MAX_COMMAND_TIMEOUT_MS / 1000}s).`),
+      timeoutAdvice
+        ? timeoutAdvice(seconds)
+        : `App did not respond within ${seconds}s. If this command is ` +
+            'legitimately slow, retry with a larger ' +
+            (isPreviewWindow(win)
+              ? `wait: ${previewWaitHint('preview/command')}.`
+              : `timeoutMs (max ${MAX_COMMAND_TIMEOUT_MS / 1000}s).`),
       askedAt,
     );
     // A timeout is history too: the app may well have applied the command before the

@@ -110,8 +110,8 @@ A `ToolSpec` is `{ name, description, input?: { param: "string" \| "number" \| "
 `timeoutMs` is how long the server waits for the app's `persona:{name}` handler (default: the
 ordinary app-command deadline, 30s; clamped to 180s) — for a handler that does real work first,
 such as messaging another persona and awaiting its `done` frame. The model never sees it.
-`name` and param names match `[A-Za-z][A-Za-z0-9_]{0,47}`. Limits: 12 tools,
-6 000 chars across all names/descriptions/param descriptions (they are replayed every turn).
+`name` and param names match `[A-Za-z][A-Za-z0-9_]{0,47}`. Limits: 32 tools,
+20 000 chars across all names/descriptions/param descriptions (they are replayed every turn).
 Calling a tool dispatches the app-protocol command `persona:{name}` to the app's own active
 window on its own monitor, with `personaId` stamped into the params **last** so it wins over a
 forged argument of the same name; whatever the handler returns becomes the tool result. No open
@@ -134,7 +134,8 @@ window is a tool *error*, not a dead turn — and never launches a window.
 **`message`** returns as soon as the turn is queued (`{ taskId, personaId, instanceId, streamUri }`),
 so N sub-agents generate concurrently. It **rejects rather than queues** when the target is
 mid-turn: the error carries `structuredContent: { busy: true, personaId }` so the caller can
-branch without parsing the sentence. The answer arrives on `streamUri` — frame kinds `start`,
+branch without parsing the sentence — an app sees it as the thrown error's `details`
+(`/api/verb` answers `{ ok: false, error, details }`). The answer arrives on `streamUri` — frame kinds `start`,
 `text`, `thinking`, `tool`, `usage`, `done` (carries the turn's final text), `error` — which
 requires `"streams": ["agents"]` in `app.json`. `read` is the reconnect fallback. An `error`
 frame carries `{ error, code?, reason? }`: `code` is the provider's own discriminant, `reason`

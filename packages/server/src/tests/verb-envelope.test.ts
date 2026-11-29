@@ -230,12 +230,24 @@ describe('brace expansion is MCP-only', () => {
 });
 
 describe('errors', () => {
-  test('an error result reports the text blocks regardless of structuredContent', () => {
+  test('an error result reports the text blocks, and its structuredContent as details', () => {
     const result: VerbResult = {
       content: [{ type: 'text', text: 'nope' }],
-      structuredContent: { detail: 'nope' },
+      structuredContent: { busy: true, personaId: 'gm' },
       isError: true,
     };
+
+    // `details` is the typed half a caller branches on (a persona `message` refused as busy)
+    // without matching the sentence in `error`.
+    expect(toEnvelope(result)).toEqual({
+      ok: false,
+      error: 'nope',
+      details: { busy: true, personaId: 'gm' },
+    });
+  });
+
+  test('an error without structuredContent carries no details field', () => {
+    const result: VerbResult = { content: [{ type: 'text', text: 'nope' }], isError: true };
 
     expect(toEnvelope(result)).toEqual({ ok: false, error: 'nope' });
   });

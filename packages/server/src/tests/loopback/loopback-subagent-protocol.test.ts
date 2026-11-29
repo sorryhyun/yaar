@@ -184,7 +184,10 @@ describe('S9 — a protocol sub-agent tool reaches its own app and comes back', 
     const result = await call('memorize', { fact: 'x' });
 
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain('did not respond');
+    expect(textOf(result)).toContain('"memorize" got no answer from the app');
+    // The ordinary advice names a knob a persona does not have — its deadline is the
+    // app's, fixed at spawn.
+    expect(textOf(result)).not.toContain('timeoutMs');
   });
 
   it("waits as long as the tool's spawn-time timeoutMs, and only that tool", async () => {
@@ -197,7 +200,7 @@ describe('S9 — a protocol sub-agent tool reaches its own app and comes back', 
     // Same app, same delay, no declared deadline: the ordinary default still applies.
     const plain = await call('memorize', { fact: 'x' });
     expect(plain.isError).toBe(true);
-    expect(textOf(plain)).toContain('did not respond');
+    expect(textOf(plain)).toContain('got no answer');
   });
 
   it('refuses when the app has no open window on this monitor', async () => {

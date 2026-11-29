@@ -108,6 +108,14 @@ function resolveOwnWindow(session: LiveSession, record: SubAgent): string | unde
     )?.id;
 }
 
+/** What a persona reads when the app did not answer one of its tools in time. */
+export function personaToolTimeoutMessage(toolName: string, seconds: number): string {
+  return (
+    `"${toolName}" got no answer from the app within ${seconds}s, so there is no result. ` +
+    'It may or may not have taken effect. Continue without it rather than retrying.'
+  );
+}
+
 /**
  * Run one app-defined tool call: bridge it to the owning app's iframe and hand back
  * whatever the app answered.
@@ -142,16 +150,23 @@ export async function dispatchSubAgentTool(
   const timeoutMs = (record.tools as SubAgentToolSpec[]).find(
     (t) => t.name === toolName,
   )?.timeoutMs;
-  return handleAppCommand(target.session.windowState, target.windowId, {
-    command: personaCommandFor(toolName),
-    // The app's spawn-time deadline, not the model's: a model that could set it could
-    // hold the turn open for as long as it liked.
-    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-    // `personaId` is stamped by the server, last, so it wins over any argument of the
-    // same name: the iframe must know *which* character is remembering, and a model
-    // that can name one is a model that can write another character's memory.
-    params: { ...args, personaId: record.subId },
-  });
+  return handleAppCommand(
+    target.session.windowState,
+    target.windowId,
+    {
+      command: personaCommandFor(toolName),
+      // The app's spawn-time deadline, not the model's: a model that could set it could
+      // hold the turn open for as long as it liked.
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      // `personaId` is stamped by the server, last, so it wins over any argument of the
+      // same name: the iframe must know *which* character is remembering, and a model
+      // that can name one is a model that can write another character's memory.
+      params: { ...args, personaId: record.subId },
+    },
+    // The ordinary advice is "retry with a larger timeoutMs" — a knob this caller does not
+    // have, deliberately. Tell it what it can do instead.
+    (seconds) => personaToolTimeoutMessage(toolName, seconds),
+  );
 }
 
 /**

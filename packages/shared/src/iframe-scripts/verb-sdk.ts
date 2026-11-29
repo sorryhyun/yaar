@@ -58,7 +58,12 @@ export const IFRAME_VERB_SDK_SCRIPT = `
           });
         }
         if (!res.ok) throw new Error(envelope.error || 'Verb call failed');
-        if (!envelope.ok) throw new Error(envelope.error || 'Verb error');
+        if (!envelope.ok) {
+          var verbErr = new Error(envelope.error || 'Verb error');
+          // The refusal's typed half (e.g. { busy: true, personaId }), when the server gave one.
+          if (envelope.details !== undefined) verbErr.details = envelope.details;
+          throw verbErr;
+        }
         if (envelope.images) return { data: envelope.data, images: envelope.images };
         return envelope.data;
       });

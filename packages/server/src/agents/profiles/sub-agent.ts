@@ -80,11 +80,12 @@ export const SUB_AGENT_PARAM_NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
  *
  * The sibling of {@link MAX_SUB_AGENT_PROMPT_CHARS}, for the same reason: a tool list
  * is prompt material, it is replayed on every turn, and an app that pastes a novel
- * into it costs tokens on every message rather than failing loudly once. Generous
- * enough that no real cast of tools comes near it.
+ * into it costs tokens on every message rather than failing loudly once. A guard, not
+ * a budget: sized from a real game master (ClaudeWorld's Action_Manager — 21 gameplay
+ * tools at ~11.7k chars, plus a delegation tool per designer), with room above it.
  */
-export const MAX_SUB_AGENT_TOOLS = 12;
-export const MAX_SUB_AGENT_TOOL_CHARS = 6_000;
+export const MAX_SUB_AGENT_TOOLS = 32;
+export const MAX_SUB_AGENT_TOOL_CHARS = 20_000;
 
 /** The JSON types a spawn-time parameter may declare. */
 export const SUB_AGENT_PARAM_TYPES = ['string', 'number', 'boolean', 'object', 'array'] as const;
