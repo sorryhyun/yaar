@@ -17,6 +17,7 @@ afterEach(() => {
 describe('fable mode off', () => {
   it('keeps the usual tiers', () => {
     expect(getMonitorTurnOptions('claude').model).toBe(AGENT_TYPE_MODELS.opus);
+    expect(getMonitorTurnOptions('codex').model).toBe('gpt-6.3-astra');
     expect(resolveAgentModel()).toBe(AGENT_TYPE_MODELS.sonnet);
     expect(resolveAgentModel('haiku')).toBe(AGENT_TYPE_MODELS.haiku);
     expect(buildSubAgentProfile(spec).model).toBeUndefined();
@@ -30,7 +31,7 @@ describe('fable mode on (FABLE=1)', () => {
   it('runs the monitor agent on Fable', () => {
     process.env.FABLE = '1';
     expect(getMonitorTurnOptions('claude').model).toBe(FABLE_MODEL);
-    expect(getMonitorTurnOptions('codex').model).toBe('gpt-6-astra');
+    expect(getMonitorTurnOptions('codex').model).toBe('gpt-6.3-astra');
   });
 
   it('pins every agent below the monitor to Opus', () => {

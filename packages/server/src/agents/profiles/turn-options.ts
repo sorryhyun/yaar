@@ -3,7 +3,7 @@
  */
 
 import type { AgentProfile } from './types.js';
-import { claudeModelToCodex, FABLE_MODEL } from './model-tiers.js';
+import { claudeModelToCodex, CODEX_MONITOR_MODEL, FABLE_MODEL } from './model-tiers.js';
 import { DEVELOPER_PROFILE } from './developer.js';
 import { isFableMode, isSelfCacheManagementEnabled } from '../../config/env.js';
 import { REMOVE_CACHE_TOOL_NAMES } from '../../mcp/system/tool-names.js';
@@ -45,11 +45,14 @@ export function turnOptionsFor(profile: AgentProfile, providerType: string): Tur
  * stream matches the first real turn exactly.
  *
  * Fable mode swaps the model here rather than in `DEVELOPER_PROFILE`, so the flag is
- * read per turn and not frozen at import.
+ * read per turn and not frozen at import. Under Codex the monitor runs on Astra
+ * (`CODEX_MONITOR_MODEL`) whether or not fable mode is on.
  */
 export function getMonitorTurnOptions(providerType: string): TurnOptions {
   const profile = isFableMode() ? { ...DEVELOPER_PROFILE, model: FABLE_MODEL } : DEVELOPER_PROFILE;
-  return withSelfCacheTool(turnOptionsFor(profile, providerType), 'system');
+  const options = turnOptionsFor(profile, providerType);
+  if (providerType === 'codex') options.model = CODEX_MONITOR_MODEL;
+  return withSelfCacheTool(options, 'system');
 }
 
 /**

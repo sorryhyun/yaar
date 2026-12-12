@@ -21,6 +21,12 @@ export const AGENT_TYPE_MODELS: Record<string, string> = {
 export const FABLE_MODEL = 'claude-fable-5-2';
 
 /**
+ * The monitor agent's model under Codex, fable mode or not. Astra is Codex's top tier;
+ * agents below the monitor keep their mapped tier (`claudeModelToCodex`).
+ */
+export const CODEX_MONITOR_MODEL = 'gpt-6.3-astra';
+
+/**
  * The model an agent below the monitor runs on. Identity outside fable mode; inside
  * it, every such agent is pinned to Opus — whatever its app declared, including an
  * explicit sub-agent `model` override.
@@ -40,12 +46,11 @@ export function resolveAgentModel(agentType?: string): string | undefined {
 
 /**
  * Map Claude capability tiers to their Codex equivalents. Fable is its own tier on both
- * sides: only fable mode's monitor agent names it, so under Codex that monitor runs on
- * Astra while the Opus-pinned agents below it run on Sol.
+ * sides and maps to Astra; the Opus-pinned agents below the monitor run on Sol.
  */
 export function claudeModelToCodex(model?: string): string | undefined {
   if (!model) return undefined;
-  if (model.includes('fable')) return 'gpt-6-astra';
+  if (model.includes('fable')) return CODEX_MONITOR_MODEL;
   if (model.includes('opus')) return 'gpt-6.1-sol';
   // Codex has no tier below Luna. Naming it keeps a haiku request explicit rather than
   // omitting `model` and inheriting whatever the shared app-server booted with.

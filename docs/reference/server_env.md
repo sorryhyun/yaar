@@ -121,9 +121,10 @@ signature macOS records permission grants against.
 (`FABLE_MODEL`), and pins every agent below it to Opus: the session agent, every app agent
 whatever its `agentType`, and every sub-agent, including one spawned with an explicit `model`.
 Off, the usual tiers apply (monitor and session agent Opus, apps Sonnet unless declared).
-The flag is read per turn (`isFableMode()`). Under `PROVIDER=codex` Fable maps to `gpt-6-astra`
-and Opus to `gpt-6.1-sol`, so the monitor agent runs on Astra and app and sub-agents move from
-Luna to Sol.
+The flag is read per turn (`isFableMode()`). Under `PROVIDER=codex` Fable maps to `gpt-6.3-astra`
+and Opus to `gpt-6.1-sol`; the monitor agent is on Astra under Codex either way
+(`CODEX_MONITOR_MODEL`), so the flag's only Codex effect is moving app and sub-agents from Luna
+to Sol.
 
 **Source:** `packages/server/src/agents/profiles/model-tiers.ts`, `packages/server/src/agents/profiles/turn-options.ts`
 
