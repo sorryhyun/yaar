@@ -115,12 +115,13 @@ describe('assertSupportedCodex', () => {
 
   it('accepts the floor and anything newer', () => {
     expect(() => assertSupportedCodex(ua(CODEX_MIN_VERSION), silent)).not.toThrow();
-    expect(() => assertSupportedCodex(ua('0.146.0'), silent)).not.toThrow();
+    expect(() => assertSupportedCodex(ua('0.178.0'), silent)).not.toThrow();
     expect(() => assertSupportedCodex(ua('1.0.0'), silent)).not.toThrow();
   });
 
   it('throws CodexVersionError below the floor', () => {
     expect(() => assertSupportedCodex(ua('0.144.0'), silent)).toThrow(CodexVersionError);
+    expect(() => assertSupportedCodex(ua('0.177.1'), silent)).toThrow(CodexVersionError);
     expect(() => assertSupportedCodex(ua('0.99.0'), silent)).toThrow(CodexVersionError);
     try {
       assertSupportedCodex(ua('0.144.0'), silent);

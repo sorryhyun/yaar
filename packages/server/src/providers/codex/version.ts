@@ -18,7 +18,7 @@
  * generated against and `codex-version.test.ts` refuses to let it ship.
  *
  * So the floor moves only when a release actually breaks something we send or read — not
- * on every codex version. It currently sits at 0.145.0 with bindings from 0.159.2.
+ * on every codex version. It currently sits at 0.177.3 with bindings from 0.178.0.
  *
  * 0.147.0 is the first regeneration whose diff is *not* purely additive, so the "only adds
  * fields" reasoning above does not cover it on its own and the floor was re-derived by hand.
@@ -66,6 +66,27 @@
  * to the `mcpServerOpenaiFormElicitation` flag and the seam a client declares MCP extensions
  * through. YAAR sends neither (`app-server.ts`'s `initializeParams`).
  *
+ * 0.177.3 is the first floor raised for a *model* rather than a shape. Every Codex agent now
+ * runs on `gpt-6.3-astra` and the provider sends voice turns as `UserInput` `audio` items.
+ * The `audio` variant itself is old (0.145.0 already generates it), but the catalog the CLI
+ * bundles is what decides whether an audio part reaches the model: core's
+ * `strip_unsupported_media` silently replaces `input_audio` with a placeholder for any model
+ * whose `input_modalities` lacks `audio`. 0.177.3 is the first release whose bundled
+ * `models.json` lists `gpt-6.3-astra` at all, and it lists it with `audio` (probed release
+ * by release: 0.177.1 and earlier have no Astra 6.3). A lower floor would accept a CLI that
+ * drops the user's voice without an error.
+ *
+ * The 0.178.0 regeneration beside it is additive where YAAR looks: one more
+ * `CodexErrorInfo` code (`gatewaySpendLimitExceeded`), optional
+ * `ThreadResumeResponse.itemsRevision`, and new `account/sessions/add`,
+ * `thread/image/read` and automation shapes we never call. `ThreadTurnsListTurn` was removed,
+ * unreferenced outside `generated/`.
+ *
+ * Since 0.177.3 the generated `CodexErrorInfo` ends in `| string | { [key: string]: unknown }`,
+ * which widens `Extract<CodexErrorInfo, string>` to plain `string`: the total `Record` in
+ * `errors.ts` no longer fails the build on a new code. Diff `CodexErrorInfo.ts` by hand on
+ * every regeneration until that guard is rebuilt on something the widening cannot absorb.
+ *
  * This module is dependency-free on purpose: `scripts/codegen/codex-types.js` imports it
  * directly, so it must not drag in server internals.
  */
@@ -74,7 +95,7 @@
  * Oldest `codex` CLI YAAR runs against. Raise this only alongside a `make codex-types`
  * regeneration — the floor is a claim about which protocol shapes we have actually seen.
  */
-export const CODEX_MIN_VERSION = '0.145.0';
+export const CODEX_MIN_VERSION = '0.177.3';
 
 /**
  * Documented install path (`docs/reference/codex_protocol.md`), quoted in every error.
