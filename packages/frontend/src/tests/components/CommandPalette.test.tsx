@@ -61,6 +61,84 @@ describe('CommandPalette', () => {
 });
 
 /**
+ * Voice input: the mic is offered only where a model can hear it (Codex, every agent on
+ * gpt-6.3-astra) and only in a browser that can record. A recording alone is a sendable message.
+ */
+describe('CommandPalette voice input', () => {
+  const g = globalThis as unknown as {
+    isSecureContext?: boolean;
+    MediaRecorder?: unknown;
+  };
+  let saved: { secure?: boolean; recorder?: unknown; devices?: PropertyDescriptor };
+
+  function allowRecording(): void {
+    g.isSecureContext = true;
+    g.MediaRecorder = class {
+      static isTypeSupported() {
+        return true;
+      }
+    };
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: async () => ({}) },
+      configurable: true,
+    });
+  }
+
+  beforeEach(() => {
+    saved = {
+      secure: g.isSecureContext,
+      recorder: g.MediaRecorder,
+      devices: Object.getOwnPropertyDescriptor(navigator, 'mediaDevices'),
+    };
+    useDesktopStore.setState({
+      activeAgents: {},
+      hasDrawing: false,
+      windows: {},
+      attachedImages: [],
+      attachedAudio: [],
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    g.isSecureContext = saved.secure;
+    g.MediaRecorder = saved.recorder;
+    if (saved.devices) Object.defineProperty(navigator, 'mediaDevices', saved.devices);
+    else delete (navigator as unknown as { mediaDevices?: unknown }).mediaDevices;
+    useDesktopStore.setState({ providerType: null, attachedAudio: [] });
+  });
+
+  it('offers the mic under Codex in a browser that can record', () => {
+    allowRecording();
+    useDesktopStore.setState({ providerType: 'codex' });
+    render(<CommandPalette />);
+    expect(screen.getByTitle('Record voice message')).toBeInTheDocument();
+  });
+
+  it('offers no mic under Claude, which cannot hear audio', () => {
+    allowRecording();
+    useDesktopStore.setState({ providerType: 'claude' });
+    render(<CommandPalette />);
+    expect(screen.queryByTitle('Record voice message')).not.toBeInTheDocument();
+  });
+
+  it('offers no mic where the browser cannot record', () => {
+    g.MediaRecorder = undefined;
+    useDesktopStore.setState({ providerType: 'codex' });
+    render(<CommandPalette />);
+    expect(screen.queryByTitle('Record voice message')).not.toBeInTheDocument();
+  });
+
+  it('lets a recording alone be sent, and lists it with a remove button', () => {
+    useDesktopStore.setState({ attachedAudio: ['data:audio/webm;base64,GkXf'] });
+    render(<CommandPalette />);
+    expect(screen.getByRole('button', { name: 'Send' })).not.toBeDisabled();
+    fireEvent.click(screen.getByTitle('Remove recording'));
+    expect(useDesktopStore.getState().attachedAudio).toEqual([]);
+  });
+});
+
+/**
  * The phone bottom sheet, which is a keyboard request as much as it is a panel: the
  * whole point of the pull-up is to get at the input, so anything that makes the keyboard
  * arrive a beat later undoes most of the gesture.

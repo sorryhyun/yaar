@@ -33,6 +33,8 @@ import { apiFetch, isRemoteMode } from '@/lib/api';
 import { dragAxis, swipeDirection } from '@/lib/gestures';
 import { isComposingKey } from '@/lib/ime';
 import { filterImageFiles } from '@/lib/uploadImage';
+import { formatRecordingTime } from '@/lib/voiceRecording';
+import { useVoiceRecorder } from '@/hooks/useVoiceRecorder';
 import {
   PALETTE_SHEET_ID,
   cancelPaletteRaise,
@@ -107,6 +109,15 @@ export function CommandPalette() {
   const addAttachedImages = useDesktopStore((state) => state.addAttachedImages);
   const removeAttachedImage = useDesktopStore((state) => state.removeAttachedImage);
   const clearAttachedImages = useDesktopStore((state) => state.clearAttachedImages);
+  const attachedAudio = useDesktopStore((state) => state.attachedAudio);
+  const addAttachedAudio = useDesktopStore((state) => state.addAttachedAudio);
+  const removeAttachedAudio = useDesktopStore((state) => state.removeAttachedAudio);
+  // Voice input is offered only where a model can hear it: every Codex agent runs on
+  // gpt-6.3-astra, which takes audio; Claude takes none (the server says so in the prompt
+  // if a recording reaches it anyway).
+  const providerType = useDesktopStore((state) => state.providerType);
+  const voice = useVoiceRecorder(addAttachedAudio);
+  const voiceEnabled = voice.supported && providerType === 'codex';
   const messageStatuses = useDesktopStore((state) => state.messageStatuses);
   // Flattened to strings so `useShallow` can compare it: the `windows` map itself gets a
   // new identity on every mousemove of a window drag, and this component is too big to
@@ -274,8 +285,12 @@ export function CommandPalette() {
 
   const handleSubmit = useCallback(() => {
     const trimmed = input.trim();
-    // Allow sending if there's text OR a drawing/image attached
-    if ((!trimmed && !hasDrawing && attachedImages.length === 0) || !isConnected) return;
+    // Allow sending if there's text OR a drawing/image/recording attached
+    if (
+      (!trimmed && !hasDrawing && attachedImages.length === 0 && attachedAudio.length === 0) ||
+      !isConnected
+    )
+      return;
 
     // Auto-exit pencil mode on send
     if (pencilMode) setPencilMode(false);
@@ -296,7 +311,15 @@ export function CommandPalette() {
 
     sendMessage(trimmed);
     setInput('');
-  }, [input, isConnected, hasDrawing, attachedImages.length, pencilMode, setPencilMode]);
+  }, [
+    input,
+    isConnected,
+    hasDrawing,
+    attachedImages.length,
+    attachedAudio.length,
+    pencilMode,
+    setPencilMode,
+  ]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -448,6 +471,32 @@ export function CommandPalette() {
     </button>
   );
 
+  const micButton = (
+    <button
+      className={styles.micButton}
+      onClick={() => (voice.recording ? voice.stop() : void voice.start())}
+      title={voice.recording ? t('commandPalette.voice.stop') : t('commandPalette.voice.record')}
+      aria-pressed={voice.recording}
+      data-active={voice.recording}
+    >
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 20 20"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <rect x="7" y="2" width="6" height="10" rx="3" stroke="currentColor" strokeWidth="1.5" />
+        <path
+          d="M4.5 9.5C4.5 12.5376 6.96243 15 10 15C13.0376 15 15.5 12.5376 15.5 9.5M10 15V18M7 18H13"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      </svg>
+    </button>
+  );
+
   return (
     <>
       {qrCodeOpen && <QrCodeModal onClose={() => setQrCodeOpen(false)} />}
@@ -529,6 +578,38 @@ export function CommandPalette() {
                 <button className={styles.clearAllImages} onClick={clearAttachedImages}>
                   {t('commandPalette.image.clearAll')}
                 </button>
+              )}
+            </div>
+          )}
+          {(attachedAudio.length > 0 || voice.recording || voice.error) && (
+            <div className={styles.voiceAttachStrip}>
+              {attachedAudio.map((src, i) => (
+                <div key={i} className={styles.voiceClip}>
+                  <audio src={src} controls preload="metadata" className={styles.voiceClipPlayer} />
+                  <button
+                    className={styles.imageThumbRemove}
+                    onClick={() => removeAttachedAudio(i)}
+                    title={t('commandPalette.voice.remove')}
+                  >
+                    &times;
+                  </button>
+                </div>
+              ))}
+              {voice.recording && (
+                <span className={styles.voiceRecording} role="status">
+                  {t('commandPalette.voice.recording', {
+                    time: formatRecordingTime(voice.elapsedMs),
+                  })}
+                </span>
+              )}
+              {voice.error && !voice.recording && (
+                <span className={styles.voiceError} role="alert">
+                  {t(
+                    voice.error === 'denied'
+                      ? 'commandPalette.voice.denied'
+                      : 'commandPalette.voice.failed',
+                  )}
+                </span>
               )}
             </div>
           )}
@@ -627,6 +708,7 @@ export function CommandPalette() {
                   </svg>
                 </button>
                 {!isMobile && pencilButton}
+                {voiceEnabled && micButton}
                 {/* Opens a native folder picker on the server's machine — never the phone's. */}
                 {!isMobile && (
                   <button
@@ -708,7 +790,11 @@ export function CommandPalette() {
                 className={styles.sendButton}
                 onClick={handleSubmit}
                 disabled={
-                  !isConnected || (!input.trim() && !hasDrawing && attachedImages.length === 0)
+                  !isConnected ||
+                  (!input.trim() &&
+                    !hasDrawing &&
+                    attachedImages.length === 0 &&
+                    attachedAudio.length === 0)
                 }
               >
                 {t('commandPalette.send')}

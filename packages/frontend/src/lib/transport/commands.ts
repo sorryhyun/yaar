@@ -73,6 +73,7 @@ export async function sendMessage(content: string): Promise<void> {
   const store = useDesktopStore.getState();
   const drawing = store.consumeDrawing();
   const images = store.consumeAttachedImages();
+  const audio = store.consumeAttachedAudio();
   const messageId = generateMessageId();
   const monitorId = store.activeMonitorId;
   // CLI-panel "act as me" toggle — route to the session agent (the user's
@@ -82,7 +83,10 @@ export async function sendMessage(content: string): Promise<void> {
   const target = cliMode && cliTarget === 'session' ? 'session' : undefined;
   store.addCliEntry({ type: 'user', content, monitorId });
 
-  const interactions: Array<{ type: 'draw'; timestamp: number; imageData: string }> = [];
+  const interactions: Array<
+    | { type: 'draw'; timestamp: number; imageData: string }
+    | { type: 'voice'; timestamp: number; audioData: string }
+  > = [];
   // Prefer the composite screenshot; fall back to raw strokes
   const drawingImage = screenshotDataUrl ?? drawing;
   if (drawingImage) {
@@ -90,6 +94,9 @@ export async function sendMessage(content: string): Promise<void> {
   }
   for (const img of images) {
     interactions.push({ type: 'draw', timestamp: Date.now(), imageData: img });
+  }
+  for (const clip of audio) {
+    interactions.push({ type: 'voice', timestamp: Date.now(), audioData: clip });
   }
 
   const event: ClientEvent = {

@@ -14,6 +14,14 @@
       "remove": "Remove image",
       "clearAll": "Clear all"
     },
+    "voice": {
+      "record": "Record voice message",
+      "stop": "Stop recording",
+      "remove": "Remove recording",
+      "recording": "● Recording {{time}}",
+      "denied": "Microphone access was denied.",
+      "failed": "Could not record audio."
+    },
     "menu": {
       "settings": "Settings",
       "qrCode": "QR Code",

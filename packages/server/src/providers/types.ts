@@ -239,6 +239,11 @@ export interface TransportOptions {
   model?: string;
   conversation: Conversation;
   images?: string[]; // Base64 data URLs for images (e.g., user drawings)
+  /**
+   * Base64 `data:audio/...` URLs for voice input. A provider that cannot pass audio to its
+   * model must say so in the prompt rather than drop it silently (`audioUnsupportedNote`).
+   */
+  audio?: string[];
   monitorId?: string; // Which monitor originated this query (for action routing)
   agentId?: string; // Agent instance ID (for MCP header-based routing)
   allowedTools?: string[]; // Profile-specific tool subset (overrides default getToolNames())
@@ -328,4 +333,16 @@ export interface ExternalTurnHandlers {
    * YAAR-built prompt would have carried. Called once per external prompt.
    */
   promptContext?(): string | undefined;
+}
+
+/**
+ * What a provider that cannot hear audio appends to the prompt in place of a voice recording,
+ * so the agent knows the user said something it did not receive and can ask them to type it.
+ */
+export function audioUnsupportedNote(count: number): string {
+  const what = count === 1 ? 'a voice recording' : `${count} voice recordings`;
+  return (
+    `\n\n[The user attached ${what}, but this AI provider does not accept audio input, so it ` +
+    'was not delivered. Ask the user to type what they said.]'
+  );
 }

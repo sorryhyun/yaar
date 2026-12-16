@@ -202,6 +202,25 @@ export class MonitorTaskProcessor {
       return;
     }
 
+    // A message carrying media (a drawing, a voice recording) is never steered: `turn/steer`
+    // takes the framed text alone, so the attachment would be dropped without a trace — and
+    // for a voice message that is the whole message. Queue it to run as a turn of its own.
+    if (hasMediaAttachment(task)) {
+      await this.enqueueOrReject(
+        this.ctx.getOrCreateMonitorQueue(monitorId),
+        task,
+        monitorId,
+        'Please wait for current operations to complete.',
+        (position) =>
+          log.info('media message queued rather than steered', {
+            monitorId,
+            messageId: task.messageId,
+            position,
+          }),
+      );
+      return;
+    }
+
     // Non-relay: try to steer the active turn (Codex mid-turn injection), framed as a
     // message that arrived mid-turn (`steer-framing.ts`).
     const steered = await steerIntoTurn(this.ctx, task, {
@@ -473,4 +492,13 @@ export class MonitorTaskProcessor {
       }
     }
   }
+}
+
+/** Whether a task carries media that only a turn of its own can deliver (not a steer). */
+export function hasMediaAttachment(task: Task): boolean {
+  return (
+    task.interactions?.some(
+      (i) => (i.type === 'draw' && i.imageData) || (i.type === 'voice' && i.audioData),
+    ) ?? false
+  );
 }

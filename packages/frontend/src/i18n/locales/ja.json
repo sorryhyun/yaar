@@ -14,6 +14,14 @@
       "remove": "画像を削除",
       "clearAll": "すべてクリア"
     },
+    "voice": {
+      "record": "音声メッセージを録音",
+      "stop": "録音を停止",
+      "remove": "録音を削除",
+      "recording": "● 録音中 {{time}}",
+      "denied": "マイクへのアクセスが拒否されました。",
+      "failed": "音声を録音できませんでした。"
+    },
     "menu": {
       "settings": "設定",
       "sessions": "セッション",

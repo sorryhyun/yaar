@@ -15,6 +15,7 @@ import { randomUUID } from 'crypto';
 import { errMessage } from '@yaar/lib/errors';
 import { isCliAvailable } from '../cli-probe.js';
 import {
+  audioUnsupportedNote,
   namedSessionId,
   type AITransport,
   type EscapeGuardRecord,
@@ -428,6 +429,11 @@ export class ClaudeSessionProvider implements AITransport {
   }
 
   private buildMessageContent(prompt: string, options: TransportOptions): string | ContentBlock[] {
+    // Claude takes no audio input: say so in the prompt rather than drop the recording unseen
+    if (options.audio && options.audio.length > 0) {
+      log.info('voice input not supported by this provider', { recordings: options.audio.length });
+      prompt += audioUnsupportedNote(options.audio.length);
+    }
     let messageContent: string | ContentBlock[] = prompt;
 
     log.debug('building message content', { images: options.images?.length ?? 0 });

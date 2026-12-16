@@ -37,6 +37,7 @@ import type {
   ThreadResumeParams,
   ThreadResumeResponse,
   TurnStartParams,
+  UserInput,
   TurnStartResponse,
   TurnSteerParams,
   TurnSteerResponse,
@@ -236,13 +237,20 @@ export class CodexProvider implements AITransport {
 
       const turn = this.turns.begin();
       try {
-        const input: Array<
-          { type: 'text'; text: string; text_elements: never[] } | { type: 'image'; url: string }
-        > = [{ type: 'text', text: prompt, text_elements: [] }];
+        const input: UserInput[] = [{ type: 'text', text: prompt, text_elements: [] }];
 
         if (options.images && options.images.length > 0) {
           for (const imageDataUrl of options.images) {
             input.push({ type: 'image', url: imageDataUrl });
+          }
+        }
+        // Voice input: a `data:audio/...` URL is an inline `AudioReference`, forwarded to the
+        // Responses API as `input_audio`. Only a model whose `input_modalities` include audio
+        // hears it — codex core swaps it for a placeholder otherwise — which is why every
+        // Codex agent runs on `CODEX_MODEL` (Astra 6.3).
+        if (options.audio && options.audio.length > 0) {
+          for (const audioDataUrl of options.audio) {
+            input.push({ type: 'audio', url: audioDataUrl });
           }
         }
 

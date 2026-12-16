@@ -105,6 +105,7 @@
 .resetButton,
 .closeAllButton,
 .pencilButton,
+.micButton,
 .folderButton {
   display: flex;
   align-items: center;
@@ -121,6 +122,7 @@
 
 .qrButton:hover,
 .pencilButton:hover,
+.micButton:hover,
 .folderButton:hover {
   color: var(--color-text);
   background: var(--bg-overlay-medium);
@@ -141,6 +143,11 @@
 .pencilButton[data-active='true'] {
   color: var(--hue-peach);
   background: color-mix(in srgb, var(--hue-peach) 12%, transparent);
+}
+
+.micButton[data-active='true'] {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
 }
 
 /* Spinner box for active agents */
@@ -285,6 +292,47 @@
 
 .clearAllImages:hover {
   color: var(--color-accent);
+}
+
+/* Voice recordings waiting to be sent, and the recorder's own state */
+.voiceAttachStrip {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 30%, transparent);
+  border-radius: var(--radius-lg);
+  margin-bottom: var(--space-2);
+  overflow-x: auto;
+}
+
+.voiceClip {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.voiceClipPlayer {
+  height: 32px;
+  max-width: 240px;
+}
+
+.voiceClip:hover .imageThumbRemove {
+  opacity: 1;
+}
+
+.voiceRecording {
+  flex-shrink: 0;
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.voiceError {
+  color: var(--color-danger);
+  font-size: var(--text-sm);
 }
 
 /* Message status indicators */

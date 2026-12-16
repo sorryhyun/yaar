@@ -14,6 +14,14 @@
       "remove": "이미지 제거",
       "clearAll": "모두 지우기"
     },
+    "voice": {
+      "record": "음성 메시지 녹음",
+      "stop": "녹음 중지",
+      "remove": "녹음 삭제",
+      "recording": "● 녹음 중 {{time}}",
+      "denied": "마이크 접근이 거부되었습니다.",
+      "failed": "오디오를 녹음하지 못했습니다."
+    },
     "menu": {
       "settings": "설정",
       "sessions": "세션",

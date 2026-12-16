@@ -801,7 +801,8 @@ export class ContextPool implements PoolContext {
    */
   pushUserInteractions(interactions: UserInteraction[]): void {
     for (const interaction of interactions) {
-      if (interaction.type === 'draw') continue;
+      // Attachments, not events: they reach the agent as media on the message itself
+      if (interaction.type === 'draw' || interaction.type === 'voice') continue;
       const monitorId =
         interaction.monitorId ??
         (interaction.windowId

@@ -144,6 +144,7 @@ export class ContextAssemblyPolicy {
   ): MonitorPromptContext {
     // Add drawing as timeline entry if present
     const hasDrawing = options.interactions?.some((i) => i.type === 'draw' && i.imageData);
+    const hasVoice = options.interactions?.some((i) => i.type === 'voice' && i.audioData);
 
     // Atomically format and drain the timeline (prevents race between format and drain)
     let timelinePrefix = options.timeline?.drainAndFormat() ?? '';
@@ -151,6 +152,10 @@ export class ContextAssemblyPolicy {
     // Add drawing annotation after timeline
     if (hasDrawing) {
       timelinePrefix += '<ui:draw>[image attached]</ui:draw>\n\n';
+    }
+    if (hasVoice) {
+      timelinePrefix +=
+        '<ui:voice>[voice recording attached — the user spoke this message]</ui:voice>\n\n';
     }
 
     return {

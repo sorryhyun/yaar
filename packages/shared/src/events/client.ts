@@ -22,7 +22,8 @@ export interface UserInteraction {
     | 'icon.drag'
     | 'selection.action'
     | 'region.select'
-    | 'draw';
+    | 'draw'
+    | 'voice';
   timestamp: number;
   windowId?: string;
   windowTitle?: string;
@@ -33,6 +34,12 @@ export interface UserInteraction {
   contentHint?: string; // Extracted text within region for region.select
   sourceAppId?: string; // App ID for icon.drag
   imageData?: string; // Base64 PNG for drawings
+  /**
+   * A voice recording for `voice`, as a `data:audio/<type>;base64,...` URL (webm, ogg, mp4,
+   * mpeg or wav — the formats codex accepts). Only a provider whose model takes audio hears
+   * it: under Codex it is sent as a `UserInput` `audio` item; Claude gets a note instead.
+   */
+  audioData?: string;
   bounds?: { x: number; y: number; w: number; h: number };
   monitorId?: string; // Monitor ID for window.create
   content?: { renderer: string; data: unknown }; // Window content for window.create

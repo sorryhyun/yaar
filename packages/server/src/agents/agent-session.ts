@@ -488,6 +488,9 @@ export class AgentSession {
     // Extract images from draw interactions for vision API
     const images =
       interactions?.filter((i) => i.type === 'draw' && i.imageData).map((i) => i.imageData!) ?? [];
+    // Voice recordings ride the same way, for a provider whose model takes audio
+    const audio =
+      interactions?.filter((i) => i.type === 'voice' && i.audioData).map((i) => i.audioData!) ?? [];
     const fullContent = content;
 
     // Log user message with role identifier and source
@@ -518,6 +521,7 @@ export class AgentSession {
         ),
         conversation,
         images: images.length > 0 ? images : undefined,
+        audio: audio.length > 0 ? audio : undefined,
         monitorId: options.monitorId,
         agentId: stableAgentId,
         allowedTools: options.allowedTools,

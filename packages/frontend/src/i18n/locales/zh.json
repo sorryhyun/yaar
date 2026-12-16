@@ -14,6 +14,14 @@
       "remove": "删除图片",
       "clearAll": "清除全部"
     },
+    "voice": {
+      "record": "录制语音消息",
+      "stop": "停止录音",
+      "remove": "删除录音",
+      "recording": "● 正在录音 {{time}}",
+      "denied": "麦克风访问被拒绝。",
+      "failed": "无法录制音频。"
+    },
     "menu": {
       "settings": "设置",
       "sessions": "会话",

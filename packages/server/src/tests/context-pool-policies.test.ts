@@ -41,6 +41,17 @@ describe('MonitorQueuePolicy', () => {
 });
 
 describe('ContextAssemblyPolicy', () => {
+  it('annotates an attached voice recording so the agent knows the user spoke', () => {
+    const policy = new ContextAssemblyPolicy();
+    const { prompt } = policy.buildMonitorPrompt('', {
+      interactions: [{ type: 'voice', timestamp: 0, audioData: 'data:audio/webm;base64,AAAA' }],
+      openWindows: '',
+      reloadPrefix: '',
+    });
+    expect(prompt).toContain('<ui:voice>');
+    expect(prompt).not.toContain('<ui:draw>');
+  });
+
   it('formats open windows context with details', () => {
     const policy = new ContextAssemblyPolicy();
     const windows = policy.formatOpenWindows([

@@ -20,6 +20,7 @@ import type { InteractionsSlice } from './slices/interactionsSlice';
 import type { QueuedActionsSlice } from './slices/queuedActionsSlice';
 import type { DrawingSlice } from './slices/drawingSlice';
 import type { ImageAttachSlice } from './slices/imageAttachSlice';
+import type { VoiceAttachSlice } from './slices/voiceAttachSlice';
 import type { CliSlice } from './slices/cliSlice';
 import type { MonitorSlice } from './slices/monitorSlice';
 import type { MessageStatusSlice } from './slices/messageStatusSlice';
@@ -75,6 +76,7 @@ export type DesktopStore = WindowsSlice &
   QueuedActionsSlice &
   DrawingSlice &
   ImageAttachSlice &
+  VoiceAttachSlice &
   CliSlice &
   MonitorSlice &
   MessageStatusSlice &

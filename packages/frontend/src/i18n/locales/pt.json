@@ -14,6 +14,14 @@
       "remove": "Remover imagem",
       "clearAll": "Limpar tudo"
     },
+    "voice": {
+      "record": "Gravar mensagem de voz",
+      "stop": "Parar gravação",
+      "remove": "Remover gravação",
+      "recording": "● Gravando {{time}}",
+      "denied": "O acesso ao microfone foi negado.",
+      "failed": "Não foi possível gravar o áudio."
+    },
     "menu": {
       "settings": "Configurações",
       "sessions": "Sessões",

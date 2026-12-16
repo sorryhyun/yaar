@@ -16,6 +16,7 @@ export { createQueuedActionsSlice } from './queuedActionsSlice';
 export { createWindowsSlice } from './windowsSlice';
 export { createDrawingSlice } from './drawingSlice';
 export { createImageAttachSlice } from './imageAttachSlice';
+export { createVoiceAttachSlice } from './voiceAttachSlice';
 export { createCliSlice } from './cliSlice';
 export { createMonitorSlice } from './monitorSlice';
 export { createMessageStatusSlice } from './messageStatusSlice';
