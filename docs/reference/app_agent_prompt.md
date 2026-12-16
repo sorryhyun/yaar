@@ -27,8 +27,8 @@ Everything an app agent is told and allowed lives in one `AgentProfile`, built b
   (`app-task-processor.ts` → `runAgentTurn`), never baked into the provider session.
 - **Model** comes from `app.json`'s `agentType` via `resolveAgentModel` (`model-tiers.ts`):
   `haiku`/`sonnet`/`opus` map to Claude model ids, an unknown value passes through as a full
-  model id, and the default is the Sonnet tier. Under Codex the tier is translated by
-  `claudeModelToCodex`.
+  model id, and the default is the Sonnet tier. Under Codex every tier becomes `gpt-6.3-astra`
+  (`claudeModelToCodex`).
 - **`appStateKeys`** — the sorted state keys from `protocol.json`, used for the automatic
   handoff snapshot prepended to a turn's prompt after a window remount.
 

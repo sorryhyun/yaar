@@ -21,10 +21,17 @@ export const AGENT_TYPE_MODELS: Record<string, string> = {
 export const FABLE_MODEL = 'claude-fable-5-2';
 
 /**
- * The monitor agent's model under Codex, fable mode or not. Astra is Codex's top tier;
- * agents below the monitor keep their mapped tier (`claudeModelToCodex`).
+ * The one model every Codex agent runs on — monitor, app agents and sub-agents alike, fable
+ * mode or not. Astra 6.3 is Codex's top tier and the only one whose `input_modalities` include
+ * `audio`; a voice turn routed to an agent on any other tier would have its audio silently
+ * replaced by a placeholder (`strip_unsupported_media` in codex core), so the tiers below the
+ * monitor no longer map to Sol and Luna. `CODEX_MIN_VERSION` is the first CLI whose bundled
+ * catalog lists this model.
  */
-export const CODEX_MONITOR_MODEL = 'gpt-6.3-astra';
+export const CODEX_MODEL = 'gpt-6.3-astra';
+
+/** The monitor agent's model under Codex. Same as every other Codex agent's. */
+export const CODEX_MONITOR_MODEL = CODEX_MODEL;
 
 /**
  * The model an agent below the monitor runs on. Identity outside fable mode; inside
@@ -45,15 +52,13 @@ export function resolveAgentModel(agentType?: string): string | undefined {
 }
 
 /**
- * Map Claude capability tiers to their Codex equivalents. Fable is its own tier on both
- * sides and maps to Astra; the Opus-pinned agents below the monitor run on Sol.
+ * Map a Claude capability tier to the model it runs on under Codex. Every tier — Fable, Opus,
+ * Sonnet, Haiku — is Astra ({@link CODEX_MODEL}). Naming it, rather than returning undefined,
+ * keeps the request explicit instead of inheriting whatever the shared app-server booted with.
+ * An id that names no Claude tier stays undefined, falling back to that default (also Astra).
  */
 export function claudeModelToCodex(model?: string): string | undefined {
   if (!model) return undefined;
-  if (model.includes('fable')) return CODEX_MONITOR_MODEL;
-  if (model.includes('opus')) return 'gpt-6.1-sol';
-  // Codex has no tier below Luna. Naming it keeps a haiku request explicit rather than
-  // omitting `model` and inheriting whatever the shared app-server booted with.
-  if (model.includes('sonnet') || model.includes('haiku')) return 'gpt-6-luna';
+  if (/fable|opus|sonnet|haiku/.test(model)) return CODEX_MODEL;
   return undefined;
 }

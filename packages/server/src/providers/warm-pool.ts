@@ -12,6 +12,7 @@
 import type { AITransport, ProviderType } from './types.js';
 import type { CodexProvider } from './codex/provider.js';
 import { AppServer } from './codex/app-server.js';
+import { CODEX_MODEL } from '../agents/profiles/model-tiers.js';
 import { CodexVersionError } from './codex/version.js';
 import { getForcedProvider } from './get-forced-provider.js';
 import { PROVIDER_PREFERENCE, instantiateProvider } from './instantiate.js';
@@ -157,7 +158,7 @@ class ProviderWarmPool {
     }
 
     log.info('starting shared Codex AppServer');
-    this.sharedCodexAppServer = new AppServer({ model: 'gpt-6-luna' });
+    this.sharedCodexAppServer = new AppServer({ model: CODEX_MODEL });
 
     this.sharedCodexAppServer.on('error', (err) => {
       log.error('Codex AppServer error', { err });

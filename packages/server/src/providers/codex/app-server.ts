@@ -49,7 +49,7 @@ const log = createLogger('codex:app-server');
  * Configuration for the app-server.
  */
 export interface AppServerConfig {
-  /** Model to use (default: gpt-6-luna) */
+  /** Model to use (the warm pool passes `CODEX_MODEL`) */
   model?: string;
   /** Request timeout in milliseconds */
   requestTimeout?: number;

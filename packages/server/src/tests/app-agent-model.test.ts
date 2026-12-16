@@ -13,11 +13,11 @@ import { buildAppAgentProfile } from '../agents/profiles/app-agent/index.js';
 import { claudeModelToCodex } from '../agents/profiles/model-tiers.js';
 
 describe('app agent model selection', () => {
-  it('defaults apps without agentType to Sonnet/Luna', async () => {
+  it('defaults apps without agentType to Sonnet (Astra on Codex)', async () => {
     const profile = await buildAppAgentProfile('dock');
 
     expect(profile.model).toBe('claude-sonnet-5');
-    expect(claudeModelToCodex(profile.model)).toBe('gpt-6-luna');
+    expect(claudeModelToCodex(profile.model)).toBe('gpt-6.3-astra');
     expect(profile.appStateKeys).toEqual([
       'agents',
       'appearance',
@@ -28,15 +28,21 @@ describe('app agent model selection', () => {
     ]);
   });
 
-  it('preserves an explicit Opus app tier and maps it to Sol', async () => {
+  it('preserves an explicit Opus app tier (Astra on Codex)', async () => {
     const profile = await buildAppAgentProfile('devtools');
 
     expect(profile.model).toBe('claude-opus-5-5');
-    expect(claudeModelToCodex(profile.model)).toBe('gpt-6.1-sol');
+    expect(claudeModelToCodex(profile.model)).toBe('gpt-6.3-astra');
   });
 
-  it('maps haiku to Luna rather than dropping it — Codex has no smaller tier', () => {
-    expect(claudeModelToCodex('claude-haiku-5-5')).toBe('gpt-6-luna');
-    expect(claudeModelToCodex('haiku')).toBe('gpt-6-luna');
+  it('maps every Claude tier to Astra — the one Codex model that takes audio', () => {
+    for (const tier of ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5', 'haiku']) {
+      expect(claudeModelToCodex(tier)).toBe('gpt-6.3-astra');
+    }
+  });
+
+  it('leaves an id that names no Claude tier to the app-server default', () => {
+    expect(claudeModelToCodex('some-other-model')).toBeUndefined();
+    expect(claudeModelToCodex(undefined)).toBeUndefined();
   });
 });
