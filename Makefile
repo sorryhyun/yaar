@@ -48,8 +48,8 @@ claude-dev:
 claude-dev-mobile:
 	@MOBILE=1 MCP_SKIP_AUTH=1 LAUNCH_CHROME=1 ./scripts/dev/start.sh claude
 
-# Run with Claude provider on Android (Termux): unpacks the SDK's claude binary to JS
-# so the Android build of Bun can run it. See scripts/dev/start-termux.sh.
+# Run with Claude provider on Android (Termux from F-Droid or GitHub): sets the SDK's claude
+# binary up on Termux's glibc. See scripts/dev/start-termux.sh.
 termux:
 	@./scripts/dev/start-termux.sh
 

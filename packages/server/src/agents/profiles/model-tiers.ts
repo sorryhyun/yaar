@@ -14,7 +14,7 @@ import { isFableMode } from '../../config/env.js';
 export const AGENT_TYPE_MODELS: Record<string, string> = {
   haiku: 'claude-haiku-5-5',
   sonnet: 'claude-sonnet-5',
-  opus: 'claude-opus-5-5',
+  opus: 'claude-opus-5-6',
 };
 
 /** The monitor agent's model in fable mode (`FABLE=1`). */

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Start YAAR with the Claude provider on Android (Termux).
 #
-# The Agent SDK only ships glibc/musl `claude` binaries, which Android's linker refuses
-# ("unexpected e_type: 2"), so CLAUDE_CODE_PATH points at the unpacked JS that
-# ensure-claude-android.sh leaves in the cache. install.sh already ran that during the
+# The Agent SDK only ships glibc/musl `claude` binaries, so CLAUDE_CODE_PATH points at the
+# glibc one that ensure-claude-android.sh sets up to run on Termux's own glibc package. That
+# takes Termux from F-Droid or GitHub, not Google Play. install.sh already ran it during the
 # install, so this is normally a no-op; it earns its keep on a phone that installed some
 # other way, or whose SDK has since been bumped. Everything else is start.sh.
 
@@ -37,7 +37,7 @@ trap 'rm -f "$pidfile"' EXIT
 
 # Install again whenever bun.lock has moved since the last install here, not only on a bare
 # checkout: `git pull` alone leaves the old SDK in node_modules, and ensure-claude-android.sh
-# reads the version from there, so a bumped SDK would keep running the old unpacked CLI.
+# reads the version from there, so a bumped SDK would keep running the old CLI.
 stamp=node_modules/.yaar-termux-install
 if [ ! -e node_modules/.bin/tsc ] || [ bun.lock -nt "$stamp" ]; then
   bun install
@@ -46,7 +46,7 @@ fi
 
 # A CLAUDE_CODE_PATH from the shell profile (a hand-installed CLI) is honored only while it
 # is at least the version the SDK was built against. Older, it fails every turn once the
-# code asks for a model it does not know — as a bare 400 — so fall back to the unpacked one.
+# code asks for a model it does not know — as a bare 400 — so fall back to YAAR's own.
 if [ -n "${CLAUDE_CODE_PATH:-}" ]; then
   want="$(bun -e "console.log(require('./packages/server/node_modules/@anthropic-ai/claude-agent-sdk/package.json').claudeCodeVersion ?? '')")"
   have="$("$CLAUDE_CODE_PATH" --version 2>/dev/null | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' || true)"
@@ -61,11 +61,21 @@ fi
 if [ -z "${CLAUDE_CODE_PATH:-}" ]; then
   CLAUDE_CODE_PATH="$(./scripts/dev/ensure-claude-android.sh)"
   export CLAUDE_CODE_PATH
+
+  # Earlier SDKs' copies are 350 MB each. Dropped here rather than when a new one is
+  # installed: install.sh may run beside a live YAAR that still spawns the old one, while
+  # the single-instance check above means nothing is running now. `claude-js` is where
+  # releases up to 0.25.11 kept theirs.
+  current="${CLAUDE_CODE_PATH%/claude}"
+  for old in "${current%/*}"/*; do
+    [ "$old" = "$current" ] || rm -rf "$old"
+  done
+  rm -rf "${current%/*/*}/claude-js"
 fi
 
 # A full `auth login`, not a `setup-token`: the long-lived token is inference-only, and the
 # CLI refuses Remote Control with it. Termux is a terminal, so run the login here rather
-# than send the user off to find the unpacked binary.
+# than send the user off to find the binary.
 if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ ! -f "$HOME/.claude/.credentials.json" ]; then
   if [ ! -t 0 ]; then
     echo "Claude is not logged in. Run \`$CLAUDE_CODE_PATH auth login\`, then retry."

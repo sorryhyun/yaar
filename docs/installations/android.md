@@ -1,6 +1,6 @@
 # YAAR on Android
 
-**Source:** `hosts/android/` (`MainActivity.java`, `HostBridge.java`, `KeepAliveService.java`, `DesktopWebView.java`, `Termux.java`), `scripts/dev/start-termux.sh`, `scripts/dev/termux-open-desktop.sh`, `scripts/dev/ensure-claude-android.sh`, `scripts/dev/unbun-claude.ts`, `packages/server/src/features/android/`, `packages/server/src/features/companion/`, `packages/server/src/launcher-watchdog.ts`, `packages/server/src/desktop-window/host-bridge.ts`, `scripts/codegen/android-host-script.ts`
+**Source:** `hosts/android/` (`MainActivity.java`, `HostBridge.java`, `KeepAliveService.java`, `DesktopWebView.java`, `Termux.java`), `scripts/dev/start-termux.sh`, `scripts/dev/termux-open-desktop.sh`, `scripts/dev/ensure-claude-android.sh`, `scripts/dev/patch-elf-interpreter.ts`, `packages/server/src/features/android/`, `packages/server/src/features/companion/`, `packages/server/src/launcher-watchdog.ts`, `packages/server/src/desktop-window/host-bridge.ts`, `scripts/codegen/android-host-script.ts`
 
 This page describes how YAAR is put together on an Android phone: which processes run where,
 what the launcher does, what happens when you tap the app, and what the app's window does that
@@ -34,7 +34,7 @@ flowchart LR
   subgraph termux["Termux — the server and the agents' userland"]
     yaar["$PREFIX/bin/yaar<br/>make termux in ~/yaar"]
     server["YAAR server<br/>http :8000"]
-    claude["claude CLI per agent<br/><i>unpacked JS on Android Bun</i>"]
+    claude["claude CLI per agent<br/><i>linux build on Termux's glibc</i>"]
     chromium["Termux Chromium<br/><i>Browser app, companion</i>"]
     api["Termux:API<br/><i>notifications, clipboard, share</i>"]
   end
@@ -70,10 +70,12 @@ What each piece does:
 | Where | What it is | Written by |
 |---|---|---|
 | `~/.bun/bin/bun` | Bun's Android build (`bun-linux-aarch64-android`). The build the bun.sh installer picks does not run on Android | install.sh |
+| `~/.bun/bin/node` | A link to `bun`, which then runs as Node.js. Only when Termux has no `node`: `tsc` and husky ask for one | install.sh |
 | `~/yaar` | A git checkout of the release tag, with its `node_modules` | install.sh |
 | `$PREFIX/bin/yaar` | The launcher: `cd ~/yaar && make termux` | install.sh |
 | `~/.shortcuts/YAAR` | The same launcher, as a Termux:Widget button | install.sh |
-| `~/.cache/yaar/claude-js/<sdk-version>-<arch>/` | Claude Code, unpacked for Android, and a `claude` wrapper | `ensure-claude-android.sh`, from install.sh or the first launch |
+| `$PREFIX/glibc/` | Termux's glibc package, for Claude Code only | `ensure-claude-android.sh` (`glibc-repo`, `glibc`) |
+| `~/.cache/yaar/claude/<sdk-version>-<arch>/` | Claude Code (`bin/claude`, its interpreter patched) and a `claude` wrapper | `ensure-claude-android.sh`, from install.sh or the first launch |
 | `~/.claude/` | The Claude login | `claude auth login`, from the first launch |
 | `$PREFIX/bin/pdfinfo`, `pdftocairo`, `pdftotext` | poppler, for reading PDFs and for drawing their pages in a window (Chrome on Android has no inline PDF viewer) | install.sh (`pkg install poppler`) |
 | `$PREFIX/bin/chromium-browser` | Termux's Chromium (`x11-repo`), for the companion desktop and the Browser app | install.sh (`pkg install chromium`) |
@@ -94,16 +96,40 @@ The release binaries are glibc builds, and Android's linker refuses them. So on 
 install.sh builds from source: Bun's Android build, a checkout of the release tag, and
 `bun install`. An update is another run of install.sh, which moves the checkout to the new tag.
 
-### Why Claude Code has to be unpacked
+### How Claude Code runs
 
-The Agent SDK ships `claude` as glibc and musl executables, and Android's linker refuses both
-(`unexpected e_type: 2`). Those executables are Bun single-file builds, though, and the
-JavaScript inside is stored as source next to its bytecode.
+The Agent SDK ships `claude` as glibc and musl executables, and Android has neither libc. Up to
+0.25.11, YAAR extracted the JavaScript inside and ran it on the Android Bun. Recent builds have
+no JavaScript to extract, only compiled code, so now the glibc executable itself runs, on the
+glibc that Termux packages. `ensure-claude-android.sh` sets that up:
 
-`ensure-claude-android.sh` downloads the SDK's linux package from npm (about 220 MB), and
-`unbun-claude.ts` extracts its module graph into a plain directory. A small `claude` wrapper
-runs its `cli.js` on the Android Bun, and `CLAUDE_CODE_PATH` points at the wrapper. The result
-is cached per SDK version and architecture, so this runs again only when the SDK is bumped.
+1. Installs `glibc-repo` and `glibc` with Termux's package manager, without the packages glibc
+   recommends (about 70 MB instead of 400 MB).
+2. Links `$PREFIX/glibc/etc/resolv.conf` to Termux's own. This glibc reads its resolver config
+   there, the package ships none, and without it every DNS lookup times out.
+3. Downloads the SDK's linux package from npm (about 160 MB), and points the executable's
+   interpreter at Termux's loader (`patch-elf-interpreter.ts`). Naming the loader on the command
+   line would work too, but then `/proc/self/exe` is the loader, and the CLI starts itself by
+   that path.
+4. Writes a small `claude` wrapper, which `CLAUDE_CODE_PATH` points at. It drops `LD_PRELOAD`:
+   Termux sets it to termux-exec, a bionic library that glibc's loader dies on. So a program
+   the CLI starts does not get termux-exec either, and a `#!/usr/bin/env` script fails there.
+   YAAR's agents have no Bash tool, so nothing of YAAR's takes that path.
+5. Runs `claude --version` before putting the result in place.
+
+The result is cached per SDK version and architecture, so this runs again only when the SDK is
+bumped. The launcher deletes older versions, 350 MB each.
+
+**This is why the Google Play Termux is not supported.** It targets a newer Android API level,
+under which Android refuses to execute a program from an app's own storage. Termux works
+around that for Android programs, by starting them through the system linker, which cannot load
+a glibc one. The F-Droid and GitHub builds target API 28, where the restriction does not apply.
+`TERMUX_VERSION` starts with `googleplay.` in the Play build, and install.sh and
+`ensure-claude-android.sh` both stop on it.
+
+> **Verified (2026-12-22):** install, DNS, TLS and a request to the API in Termux's own
+> x86_64 container, and startup of the arm64 executable on Termux's arm64 glibc under QEMU.
+> Not yet run on a phone by us.
 
 install.sh runs it so the big download happens while you are already waiting on an installer.
 The launcher runs it too, so a checkout whose SDK has moved since still starts.
@@ -117,10 +143,11 @@ The launcher runs it too, so a checkout whose SDK has moved since still starts.
    owns it, this one opens that server's desktop and exits. A second server would take the
    next port, and the first one's exit would release the wake lock under it.
 3. **Reinstalls when `bun.lock` has moved** since the last install. `git pull` alone would
-   leave the old SDK in `node_modules`, and with it the old unpacked Claude Code.
+   leave the old SDK in `node_modules`, and with it the old Claude Code.
 4. **Finds Claude Code.** A `CLAUDE_CODE_PATH` from the shell profile is used only if it is at
    least the version the SDK was built against. An older CLI fails every turn with a bare 400
-   once it is asked for a model it does not know. Otherwise, the unpacked build.
+   once it is asked for a model it does not know. Otherwise, the
+   build described [above](#how-claude-code-runs).
 5. **Logs in.** With no credentials and no `CLAUDE_CODE_OAUTH_TOKEN`, it runs
    `claude auth login` in the terminal. Without a terminal (started from the YAAR app or a
    widget), it exits and says to run `yaar` in Termux.
@@ -233,20 +260,22 @@ which is the URL `termux-open-desktop.sh` passes.
 This cold start has not run on a phone yet: the emulator has no Termux, and the phone it was
 checked on has the Google Play Termux (below).
 
-### Termux from Google Play: run `yaar` yourself
+### Termux from Google Play
+
+YAAR no longer installs in this Termux ([why](#how-claude-code-runs)), but one from 0.25.11 or
+earlier still runs there, so the app still waits for it.
 
 The Google Play build of Termux (checked: `googleplay.2026.06.21`) has no `RunCommandService`,
 so there is no `RUN_COMMAND` for the app to ask for. Android refuses a permission no app
 declares without showing anything. The app checks for the service first, and with this Termux
-its waiting screen says to run `yaar` in Termux, with an **Open Termux** button. `yaar` then
-opens the desktop back in the YAAR app ([Where the desktop opens](#where-the-desktop-opens)),
-and the app, which kept polling, is already on it.
-
-Everything else is the same with either Termux. Only the start is by hand.
+its waiting screen says that YAAR needs the F-Droid or GitHub Termux, and to run `yaar` by hand
+if an older YAAR is installed, with an **Open Termux** button. `yaar` then opens the desktop
+back in the YAAR app ([Where the desktop opens](#where-the-desktop-opens)), and the app, which
+kept polling, is already on it.
 
 ### The two one-time grants
 
-With the F-Droid or GitHub Termux, `RUN_COMMAND` needs two things, and the waiting screen
+`RUN_COMMAND` needs two things, and the waiting screen
 names whichever is missing:
 
 - **The permission.** Android asks "Allow YAAR to run commands in Termux?" the first time the
@@ -394,19 +423,11 @@ The YAAR app and the server have separate lives:
 
 install.sh offers the release's `yaar-android.apk` on Termux, when the app is missing or older
 than the release. Android installs an app only when you tap Install, so all install.sh can do
-is bring up that screen. Which app is allowed to bring it up depends on the Termux:
-
-| Termux | How the APK reaches the installer |
-|---|---|
-| F-Droid, GitHub | Downloaded, checked against `SHA256SUMS`, and opened with `termux-open`. These builds declare `REQUEST_INSTALL_PACKAGES` |
-| Google Play | The release URL opens in Chrome, which downloads it and may install it once you allow Chrome to. Chrome warns about every APK download |
-
-The Google Play Termux does not declare `REQUEST_INSTALL_PACKAGES`. Its `termux-open` still
-gets as far as the installer, which then closes without showing anything (logcat:
-`Requesting uid … needs to declare permission android.permission.REQUEST_INSTALL_PACKAGES`),
-and `termux-open` still exits 0. install.sh therefore does not try it there. It tells the two
-builds apart the way the app does, by whether Termux has `RunCommandService`, and anything it
-cannot ask gets the Chrome route.
+is bring up that screen: it downloads the APK, checks it against `SHA256SUMS`, and opens it with
+`termux-open`. The F-Droid and GitHub builds of Termux declare `REQUEST_INSTALL_PACKAGES`, which
+that needs. install.sh recognizes them the way the app does, by `RunCommandService`. If it
+cannot tell, it opens the release URL in Chrome instead, since a Termux without the permission
+gets as far as an installer that closes without a word, with `termux-open` still exiting 0.
 
 Whether the app is installed comes from `cmd package list packages --show-versioncode`.
 Android may hide the package from a Termux without `QUERY_ALL_PACKAGES`, so when the answer is

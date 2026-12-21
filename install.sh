@@ -46,14 +46,31 @@ detect_platform() {
 #
 # The release binaries are glibc builds, which Android's linker refuses, so on Termux
 # there is nothing to download. Instead: the Android build of Bun, a checkout of the
-# release tag, Claude Code unpacked for Android, and a `yaar` launcher that runs
+# release tag, Claude Code on Termux's glibc, and a `yaar` launcher that runs
 # `make termux` in it (which handles the login — see scripts/dev/start-termux.sh).
+#
+# Claude Code is why the Termux has to come from F-Droid or GitHub: it is a glibc
+# program, and Android refuses to execute one from the Google Play build's storage.
 
 is_termux() {
   [ -n "${TERMUX_VERSION:-}" ] || [[ "${PREFIX:-}" == */com.termux/* ]]
 }
 
+# Before anything is touched, so a phone whose YAAR still works is left as it was.
+refuse_play_termux() {
+  case "${TERMUX_VERSION:-}" in googleplay.*) ;; *) return 0 ;; esac
+  echo "This is Termux from Google Play. Android blocks Claude Code in it, so YAAR cannot" >&2
+  echo "be installed or updated here. Nothing was changed." >&2
+  echo "" >&2
+  echo "Use Termux from F-Droid: https://f-droid.org/packages/com.termux/" >&2
+  echo "The two cannot be installed side by side, and removing one deletes its files. How to" >&2
+  echo "move and keep your data:" >&2
+  echo "  https://github.com/${REPO}/blob/main/docs/guides/termux.md#moving-from-the-google-play-termux" >&2
+  exit 1
+}
+
 install_termux() {
+  refuse_play_termux
   local version="$1"
   local yaar_dir="${YAAR_DIR:-$HOME/yaar}"
   local bun_dir="$HOME/.bun/bin"
@@ -89,6 +106,14 @@ install_termux() {
     rm -rf "$tmp"
   fi
 
+  # tsc and husky are `#!/usr/bin/env node` scripts, and a fresh Termux has no node: both
+  # `bun install` and the build stopped at "env: node: No such file or directory". Bun runs
+  # as node when called by that name, so this link is enough, and the launcher's PATH has
+  # it. A real node is left to do its job.
+  if ! command -v node > /dev/null 2>&1; then
+    ln -sf bun "$bun_dir/node"
+  fi
+
   if [ -d "$yaar_dir/.git" ]; then
     echo "Updating ${yaar_dir} to ${version}..."
     git -C "$yaar_dir" fetch -q --depth 1 origin "$version"
@@ -110,8 +135,8 @@ install_termux() {
 
   (cd "$yaar_dir" && bun install)
 
-  # Claude Code, ahead of time. The Agent SDK ships no Android binary, so it has to be
-  # unpacked from the linux one — a ~220MB download that start-termux.sh would otherwise
+  # Claude Code, ahead of time. The Agent SDK ships no Android binary, so the linux one is
+  # set up on Termux's glibc — a ~160MB download that start-termux.sh would otherwise
   # do on the first launch, where it reads as a hang rather than as an install step.
   # Non-fatal: the first run does it instead, which is exactly what used to happen.
   if [ "${YAAR_SKIP_CLAUDE:-0}" != "1" ]; then
@@ -183,7 +208,8 @@ install_termux() {
 # depends on the Termux:
 #
 #   F-Droid / GitHub Termux declares REQUEST_INSTALL_PACKAGES, so the verified APK goes
-#   straight to the package installer through termux-open.
+#   straight to the package installer through termux-open. These are the ones YAAR
+#   installs on (refuse_play_termux), so the rest is for a Termux that cannot be asked.
 #   Google Play Termux does not. The installer closes on it without a word (measured on
 #   googleplay.2026.06.21: "Requesting uid … needs to declare permission
 #   android.permission.REQUEST_INSTALL_PACKAGES"), and termux-open still exits 0. So the

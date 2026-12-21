@@ -128,12 +128,12 @@ The APK as built is [android.md](../installations/android.md). Still to do:
 - Android 10 (API 29). The insets code went through the platform's API 30 calls, which lint
   flagged and which fail `onCreate` there. It uses androidx.core's compat classes now, but there
   is no API 29 image to run it on.
-- The server in the phone's own Termux. The phone checked had the Google Play Termux and no
-  YAAR in it: does that Termux run `install.sh` (its Chromium step included) and `make termux`,
-  and Termux:API? Does `yaar`
-  there reach the app through `termux-open-desktop.sh`? Termux's own `am` was only seen to
+- The server in a phone's own Termux (F-Droid or GitHub; the Google Play one is no longer
+  supported, [why](../installations/android.md#how-claude-code-runs)). Does it run `install.sh`
+  (its glibc and Chromium steps included) and `make termux`, and Termux:API? Does `yaar` there
+  reach the app through `termux-open-desktop.sh`? Termux's own `am` was only seen to
   open the app, not its output, which `view_in` greps.
-- The cold start through `RUN_COMMAND`, on an F-Droid or GitHub Termux. Check that
+- The cold start through `RUN_COMMAND`, on a phone. Check that
   `RUN_COMMAND_SESSION_ACTION` value `1` really keeps Termux in the background.
 - A `VIEW` of a port other than 8000 while the app is open. `am` answered "brought to the
   front" for the same URL, so check that `onNewIntent` still receives a different one.
@@ -145,14 +145,11 @@ Termux ([android.md](../installations/android.md#installing-the-app)). Still to 
 - Mint the release keystore and put it in the four `ANDROID_*` secrets. Until then releases
   ship no APK. From the first APK on, the key and the applicationId
   (`io.github.sorryhyun.yaar`) are permanent.
-- Run install.sh on a phone against the first release that carries the APK, with both Termux
-  builds. The Play build's refusal of `termux-open` was measured, and so was Chrome getting as
-  far as asking for the install permission. Nothing was installed. Also unmeasured:
+- Run install.sh on a phone against the first release that carries the APK. Also unmeasured:
   `cmd package query-services` naming `RunCommandService` on the F-Droid build, and whether
-  `cmd package list packages` sees the app from either Termux.
+  `cmd package list packages` sees the app from it.
 
-Done when (phase 4): a cold tap on the icon → desktop, with Termux never opened by hand (on an
-F-Droid or GitHub Termux; the Play one takes one `yaar` by hand).
+Done when (phase 4): a cold tap on the icon → desktop, with Termux never opened by hand.
 
 **Later, Android-only (phase 5, each measured before it lands):**
 - **DevTools bridge.** WebView's `webview_devtools_remote_<pid>` socket admits only root, shell,

@@ -5,7 +5,7 @@ log in to Claude, and add the YAAR app. At the end, the phone is both server and
 server runs in Termux, and the desktop opens on the same phone at `http://localhost:8000`.
 Only the Claude provider is supported.
 
-How those pieces fit together (the two apps, the launcher, why Claude Code is unpacked) is
+How those pieces fit together (the two apps, the launcher, how Claude Code runs) is
 [YAAR on Android](../installations/android.md). This page covers only what you do.
 
 > **Want to use YAAR on your phone while it runs on a PC?** That is
@@ -13,10 +13,11 @@ How those pieces fit together (the two apps, the launcher, why Claude Code is un
 
 ## What you need
 
+- **Termux from F-Droid or GitHub**, not from Google Play ([Step 1](#step-1-install-termux)).
 - An **arm64 Android phone**. Termux runs on Android 7 and later. The YAAR app needs
   Android 10 (API 29) or later, and without it the desktop opens in Chrome.
-- **Several GB of free storage.** YAAR installs its full dependency tree, and the Claude
-  Code download alone is about 220 MB.
+- **Several GB of free storage.** YAAR installs its full dependency tree, and Claude
+  Code alone is a 160 MB download that takes 350 MB on disk.
 - A **Claude account** that Claude Code can log in to.
 - **Chrome** is recommended but optional. Without the YAAR app, the desktop opens there
   ([why Chrome](#why-chrome-and-not-the-default-browser)).
@@ -25,17 +26,17 @@ How those pieces fit together (the two apps, the launcher, why Claude Code is un
 
 ## Step 1: Install Termux
 
-Termux comes from three places. The builds are signed with different keys, so they do not
-update each other and their add-ons (Termux:API, Termux:Widget) do not mix. **Get Termux and
-every add-on from the same source.**
+Get Termux from **F-Droid** or **GitHub**. The two are signed with different keys, so they do
+not update each other and their add-ons (Termux:API, Termux:Widget) do not mix. **Get Termux
+and every add-on from the same source.**
 
 | Source | Where | With YAAR |
 |---|---|---|
 | **F-Droid** (recommended) | [f-droid.org/packages/com.termux](https://f-droid.org/packages/com.termux/). Use the F-Droid app, or download the APK from that page | Everything works. The YAAR app can start the server itself, and install.sh can hand the app to Android's installer directly |
 | **GitHub** | [github.com/termux/termux-app/releases](https://github.com/termux/termux-app/releases). Take the `arm64-v8a` APK | Same as F-Droid |
-| **Google Play** | Search for "Termux" | Works, with two manual steps: you start the server yourself by running `yaar`, and the YAAR app downloads through Chrome |
+| Google Play | | **Does not work.** Android blocks the Claude Code binary in this build, and the installer stops before changing anything. Already have it? [Move to F-Droid](#moving-from-the-google-play-termux) |
 
-An F-Droid or GitHub APK is a file you install yourself. The first time, Android asks you to
+The APK is a file you install yourself. The first time, Android asks you to
 allow your browser (or the F-Droid app) to install apps. Allow it, then tap **Install**.
 
 Open Termux once and wait for its first-run setup to finish, until the `$` prompt appears.
@@ -46,6 +47,37 @@ pkg update && pkg upgrade -y
 ```
 
 If `pkg` is slow or cannot reach its mirror, `termux-change-repo` picks another one.
+
+### Moving from the Google Play Termux
+
+YAAR up to 0.25.11 ran in the Google Play Termux, and an install you already have there keeps
+working, on the older Claude Code it came with. It cannot be updated. To move, note that the
+two Termux builds cannot be installed side by side, and **uninstalling Termux deletes
+everything in it**, YAAR's data included. So take the data out first.
+
+1. In the old Termux, stop YAAR, then save its data to the phone's Download folder:
+
+   ```bash
+   termux-setup-storage   # allow the permission Android asks for
+   cd ~/yaar && tar czf ~/storage/downloads/yaar-backup.tgz \
+     $(ls -d storage config user-apps workspaces session_logs .env 2>/dev/null)
+   ```
+
+   Check that `yaar-backup.tgz` is in Download before going on. Copy out anything else you
+   keep in Termux too.
+2. Uninstall Termux, and its add-ons (Termux:API, Termux:Widget) if you have them.
+3. Install Termux from F-Droid (above), and YAAR in it ([Step 2](#step-2-install-yaar)).
+4. Put the data back before the first start:
+
+   ```bash
+   termux-setup-storage
+   tar xzf ~/storage/downloads/yaar-backup.tgz -C ~/yaar
+   ```
+
+5. Run `yaar` and log in to Claude again. Then delete `yaar-backup.tgz`: it holds your apps'
+   saved credentials, and other apps can read the Download folder.
+
+The YAAR app is separate from Termux and stays installed.
 
 ---
 
@@ -63,8 +95,8 @@ few minutes, mostly for the Claude Code download:
 1. Installs any missing `git`, `make`, `curl` or `unzip` with `pkg`.
 2. Installs Bun's Android build to `~/.bun/bin`.
 3. Clones the release tag to `~/yaar` and runs `bun install`.
-4. Downloads **Claude Code** and unpacks it for Android, into `~/.cache/yaar/`. This is the
-   big download (about 220 MB).
+4. Installs Termux's **glibc** package (about 70 MB on disk) and downloads **Claude Code**, set
+   up to run on it, into `~/.cache/yaar/`. This is the big download (about 160 MB).
 5. Installs **yt-dlp** with `pkg`, for YouTube audio download. If that fails, the install
    continues without it.
 6. Installs **poppler** with `pkg`, for PDFs. Chrome on Android cannot show a PDF inside a
@@ -117,15 +149,9 @@ saves into `Download/YAAR/`, reads the clipboard directly, and can start the ser
 not running. [What it does](../installations/android.md#what-the-window-does-that-a-browser-tab-doesnt).
 
 install.sh (Step 2) offers it when the release has one and the app is missing or older.
-Android installs an app only when you tap Install, and the way to that screen depends on your
-Termux:
-
-- **F-Droid or GitHub Termux**: install.sh downloads the APK, checks it against
-  `SHA256SUMS`, and opens Android's installer. If Android asks which app to use, pick
-  **Package installer**. The first time, allow Termux to install apps. Then tap **Install**.
-- **Google Play Termux**: this Termux is not allowed to install apps, so the APK opens in
-  Chrome. Tap **Download anyway** at Chrome's warning, open the download, allow Chrome to
-  install apps the first time, and tap **Install**.
+Android installs an app only when you tap Install: install.sh downloads the APK, checks it
+against `SHA256SUMS`, and opens Android's installer. If Android asks which app to use, pick
+**Package installer**. The first time, allow Termux to install apps. Then tap **Install**.
 
 Missed it? Run the install one-liner again. Termux can't always see whether the app is
 installed, and when it can't, each version is offered only once. To be offered it again,
@@ -134,7 +160,7 @@ delete `~/.cache/yaar/android-apk-offered` first.
 Skipping the app changes nothing else. The desktop opens in Chrome, and you can
 [install it from Chrome](#no-yaar-app-install-it-from-chrome) instead.
 
-### Let the app start the server (F-Droid or GitHub Termux)
+### Let the app start the server
 
 With these two one-time grants, tapping YAAR starts the server when it is not running, so you
 never have to open Termux. The same goes for a server that stops while the app is open, or
@@ -150,10 +176,6 @@ starts it again.
 
 2. Open the YAAR app while the server is stopped. When Android asks
    "Allow YAAR to run commands in Termux?", tap **Allow**.
-
-With the **Google Play Termux**, this is not possible: that build cannot run commands for
-other apps. The app's waiting screen says "run `yaar` in Termux" and has an **Open Termux**
-button. Run `yaar`, and the app picks the server up within a second.
 
 ---
 
@@ -300,7 +322,7 @@ and put its `bun` in `~/.bun/bin`.
 YAAR app, a widget, or a script). Run `yaar` once in a Termux session to log in.
 
 **Every turn fails right after an update.** Start YAAR through `yaar`, not the server
-directly. `yaar` is what reinstalls dependencies and unpacks a newer Claude Code.
+directly. `yaar` is what reinstalls dependencies and sets up a newer Claude Code.
 
 **`Ignoring CLAUDE_CODE_PATH=…`.** Your shell profile points `CLAUDE_CODE_PATH` at a Claude
 Code older than the one YAAR needs, so YAAR uses its own instead. Unset the variable to drop
@@ -312,16 +334,22 @@ wake-lock notification is showing, and exempt Termux from battery optimization.
 
 **The YAAR app says "Starting YAAR in Termux…" and nothing happens.** Termux refused the
 command. Add `allow-external-apps = true`
-([Step 4](#let-the-app-start-the-server-f-droid-or-github-termux)). Otherwise, open Termux:
+([Step 4](#let-the-app-start-the-server)). Otherwise, open Termux:
 the new session there shows what `yaar` is doing.
 
-**The YAAR app says "Open Termux and run `yaar`".** This is the Google Play Termux, which
-cannot start the server for another app. Run `yaar` in it.
+**"This is Termux from Google Play".** YAAR needs the F-Droid or GitHub Termux:
+[how to move](#moving-from-the-google-play-termux). The YAAR app says the same when it finds
+that Termux. If an older YAAR is still installed there, running `yaar` in it still works.
+
+**Claude never answers, or `yaar` says Claude Code "does not run on this phone".** Update
+Termux's packages with `pkg update && pkg upgrade -y`, delete `~/.cache/yaar/claude`, and run
+`yaar` again. If it still fails, [open an issue](https://github.com/sorryhyun/yaar/issues)
+with the message, your Android version and your phone model.
 
 **The YAAR app says Termux is not installed.** Install Termux ([Step 1](#step-1-install-termux)),
 then YAAR in it.
 
-**The installer screen never appeared.** Allow Termux (or, with the Play Termux, Chrome) to
+**The installer screen never appeared.** Allow Termux to
 install apps under Settings → Apps → Special access → Install unknown apps. Then delete
 `~/.cache/yaar/android-apk-offered` and run the install one-liner again.
 

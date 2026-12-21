@@ -43,7 +43,7 @@ Linux, macOS (Intel & Apple Silicon), Windows (WSL)를 지원합니다. 단일 �
 
 Windows (PowerShell): `irm https://github.com/sorryhyun/yaar/releases/latest/download/install.ps1 | iex`
 
-Android ([Termux](https://termux.dev/), Claude 전용): 같은 `curl ... | bash` 명령을 그대로 쓰면 됩니다.
+Android ([F-Droid판 Termux](https://f-droid.org/packages/com.termux/) 또는 GitHub판, Google Play판은 지원하지 않음, Claude 전용): 같은 `curl ... | bash` 명령을 그대로 쓰면 됩니다.
 Android용 바이너리가 없어서 Bun의 Android 빌드를 설치하고, 소스를 `~/yaar`에 체크아웃한 뒤
 `yaar` 실행 스크립트를 PATH에 넣습니다.
 

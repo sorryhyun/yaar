@@ -589,11 +589,14 @@ public final class MainActivity extends Activity {
             return;
         }
         // Termux from Google Play has no RUN_COMMAND, so asking for it would be refused
-        // unseen and the screen would ask for a permission there is no way to give.
+        // unseen and the screen would ask for a permission there is no way to give. YAAR no
+        // longer installs there either, but one from 0.25.11 or earlier still runs by hand.
         if (!Termux.takesRunCommand(this)) {
             if (Termux.launchIntent(this) != null) openTermux.setVisibility(View.VISIBLE);
             waitingText.setText("No YAAR server on " + where + ".\n\n"
-                    + "Open Termux and run\n\nyaar\n\n"
+                    + "This Termux is from Google Play, where current versions of YAAR cannot "
+                    + "run. Use Termux from F-Droid or GitHub instead.\n\n"
+                    + "If an older YAAR is installed in it, open Termux and run\n\nyaar\n\n"
                     + "The desktop opens here once the server answers.");
             return;
         }

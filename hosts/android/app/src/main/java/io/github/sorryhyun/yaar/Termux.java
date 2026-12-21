@@ -17,7 +17,8 @@ import android.content.pm.PackageManager;
  *
  * <p>Not every Termux takes it. The Google Play build (measured: {@code googleplay.2026.06.21})
  * ships without {@code RunCommandService}, and so without the permission, which Android then
- * refuses without asking. With that Termux you run {@code yaar} yourself; the app only waits.
+ * refuses without asking. YAAR no longer supports that Termux; with an older YAAR still in it, you
+ * run {@code yaar} yourself and the app only waits.
  */
 final class Termux {
     static final String PACKAGE = "com.termux";

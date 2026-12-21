@@ -51,7 +51,7 @@ irm https://github.com/sorryhyun/yaar/releases/latest/download/install.ps1 | iex
 yaar
 ```
 
-Android ([Termux](https://termux.dev/), Claude only): With no
+Android ([Termux from F-Droid](https://f-droid.org/packages/com.termux/) or GitHub, not Google Play; Claude only): With no
 Android binary to download, it installs Bun's Android build, checks out the source to `~/yaar`,
 and puts a `yaar` launcher on your PATH. [Guide](./docs/guides/termux.md)
 

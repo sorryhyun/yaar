@@ -31,12 +31,12 @@ describe('app agent model selection', () => {
   it('preserves an explicit Opus app tier (Astra on Codex)', async () => {
     const profile = await buildAppAgentProfile('devtools');
 
-    expect(profile.model).toBe('claude-opus-5-5');
+    expect(profile.model).toBe('claude-opus-5-6');
     expect(claudeModelToCodex(profile.model)).toBe('gpt-6.3-astra');
   });
 
   it('maps every Claude tier to Astra — the one Codex model that takes audio', () => {
-    for (const tier of ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5', 'haiku']) {
+    for (const tier of ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5', 'haiku']) {
       expect(claudeModelToCodex(tier)).toBe('gpt-6.3-astra');
     }
   });
