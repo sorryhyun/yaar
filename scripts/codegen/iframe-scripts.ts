@@ -135,6 +135,10 @@ async function generate(): Promise<string> {
 }
 
 if (import.meta.main) {
+  // The bundler labels each module with its path from the working directory, and the compiler
+  // hashes these bytes to decide which apps are stale: the same sources have to give the same
+  // output wherever this is run from.
+  process.chdir(SHARED);
   await Bun.write(TARGET, await generate());
-  console.log(`wrote ${relative(process.cwd(), TARGET)}`);
+  console.log(`wrote ${TARGET}`);
 }
