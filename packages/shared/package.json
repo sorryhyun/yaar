@@ -13,11 +13,19 @@
     "./schemas": {
       "import": "./dist/schemas.js",
       "types": "./dist/schemas.d.ts"
+    },
+    "./dom": {
+      "import": "./dist/dom/index.js",
+      "types": "./dist/dom/index.d.ts"
+    },
+    "./iframe-scripts/*": {
+      "import": "./dist/iframe-scripts/*.js",
+      "types": "./dist/iframe-scripts/*.d.ts"
     }
   },
   "scripts": {
-    "build": "tsc",
-    "typecheck": "tsc --noEmit",
+    "build": "tsc && tsc -p tsconfig.dom.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.dom.json --noEmit",
     "lint": "eslint src",
     "dev": "tsc --watch",
     "test": "bun test"

@@ -104,6 +104,7 @@
     "set-version": "bun scripts/release/set-version.ts",
     "release:prepare": "bun scripts/release/prepare.ts",
     "generate:openapi": "bun run scripts/codegen/openapi.ts && bun fmt docs/reference/openapi.yaml",
+    "generate:iframe-scripts": "bun scripts/codegen/iframe-scripts.ts",
     "check:openapi": "bun run generate:openapi && git diff --exit-code -- docs/reference/openapi.yaml",
     "check:apps": "bun run scripts/check/apps.ts",
     "check:apps:strict": "bun run scripts/check/apps.ts --strict",

@@ -46,7 +46,7 @@ function isStale(pkgDir: string, artifact: string): boolean {
   const built = statSync(artifactPath).mtimeMs;
   const sources = Math.max(
     newestMtime(join(pkgDir, 'src')),
-    ...['package.json', 'tsconfig.json']
+    ...['package.json', 'tsconfig.json', 'tsconfig.dom.json']
       .map((f) => join(pkgDir, f))
       .filter(existsSync)
       .map((f) => statSync(f).mtimeMs),

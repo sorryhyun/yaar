@@ -2,19 +2,43 @@
  * The capture helper: DOM → foreignObject-as-image screenshot pipeline.
  *
  * Grouped here because all four groups below pin the same kind of bug: something that
- * only reproduces against the real shipped script (an ES5 string injected into an app
- * iframe), not against a DOM-shim reproduction, because happy-dom applies no stylesheets
- * and its CSSOM doesn't match a real browser's. Each `describe` documents its own incident.
+ * only shows in a real browser, not in a DOM-shim reproduction, because happy-dom applies
+ * no stylesheets and its CSSOM doesn't match a real browser's. So these ask the module what
+ * it reads and writes, over stub elements, and where the point is what the code must *not*
+ * do, they read the shipped script. Each `describe` documents its own incident.
  */
-import { describe, it, expect } from 'bun:test';
+import { describe, it, expect, afterEach } from 'bun:test';
 import { captureScale, CAPTURE_TARGET_EDGE, MAX_CAPTURE_SCALE } from '../capture-scale.js';
-import { IFRAME_CAPTURE_HELPER_SCRIPT } from '../iframe-scripts/capture.js';
+import {
+  CANVAS_SWAP_PROPS,
+  stripExternalUrls,
+  styleSwappedImage,
+} from '../iframe-scripts/capture.js';
+import { IFRAME_CAPTURE_HELPER_SCRIPT } from '../injected-scripts.generated.js';
 
-/** Source with `//` line comments dropped — the assertions are about code, not prose. */
-function shippedCode(): string {
-  return IFRAME_CAPTURE_HELPER_SCRIPT.split('\n')
-    .map((line) => line.replace(/^\s*\/\/.*$/, ''))
-    .join('\n');
+const realWindow = globalThis.window;
+afterEach(() => {
+  globalThis.window = realWindow;
+});
+
+/**
+ * Run the swap over stub elements: `live` is what the original canvas computes to, and
+ * asking for any other element's computed style is an error.
+ */
+function swap(live: Record<string, string>, inline = '', box = { w: 0, h: 0 }) {
+  const orig = { offsetWidth: box.w, offsetHeight: box.h };
+  const written: Record<string, string> = {};
+  const img = {
+    style: { cssText: '', setProperty: (k: string, v: string) => void (written[k] = v) },
+  };
+  globalThis.window = {
+    getComputedStyle: (el: unknown) => {
+      if (el !== orig) throw new Error('read the computed style of something else');
+      return { getPropertyValue: (prop: string) => live[prop] ?? '' };
+    },
+  } as any;
+  styleSwappedImage(img as any, orig as any, { style: { cssText: inline } } as any);
+  return { cssText: img.style.cssText, written };
 }
 
 describe('capture canvas → img swap', () => {
@@ -36,19 +60,12 @@ describe('capture canvas → img swap', () => {
   //
   // The behaviour under test is class-based cascade resolution through `getComputedStyle`,
   // and happy-dom applies no stylesheets, so a DOM-shim test would pass against the bug —
-  // hence grepping the shipped script instead.
-
-  /** The allowlist as the shipped script actually declares it. */
-  function swapProps(): string[] {
-    const decl = /var CANVAS_SWAP_PROPS = \[([\s\S]*?)\];/.exec(shippedCode());
-    if (!decl) throw new Error('CANVAS_SWAP_PROPS is gone — the swap has no allowlist to check');
-    return [...decl[1].matchAll(/'([a-z-]+)'/g)].map((m) => m[1]);
-  }
+  // hence the stub, which says what a real cascade would have resolved to.
 
   it('carries the properties that decide where the box lands', () => {
     // Exactly the reported failure: without `position` the overlay is static, and
     // without the insets it is at the wrong offset even when it is not.
-    expect(swapProps()).toEqual(
+    expect(CANVAS_SWAP_PROPS).toEqual(
       expect.arrayContaining([
         'position',
         'top',
@@ -64,33 +81,32 @@ describe('capture canvas → img swap', () => {
   it('stays an allowlist rather than an enumeration', () => {
     // #73's rejected fix was ~500 properties per node. This runs on the handful of
     // canvases in a page, and only stays cheap while it is short and explicit.
-    const props = swapProps();
-    expect(props.length).toBeLessThan(30);
-    expect(props).not.toContain('all');
+    expect(CANVAS_SWAP_PROPS.length).toBeLessThan(30);
+    expect(CANVAS_SWAP_PROPS).not.toContain('all');
   });
 
   it('reads the computed style of the live canvas, not of the clone', () => {
     // The clone is detached from the document, so it has no computed style to read —
     // asking it would return initial values and silently reintroduce the bug.
-    const code = shippedCode();
-    expect(code).toMatch(/getComputedStyle\(origCanvas\)/);
-    expect(code).not.toMatch(/getComputedStyle\(cloneCanvas\)/);
+    expect(swap({ position: 'absolute' }).written).toEqual({ position: 'absolute' });
     // And the call site must hand over the original, not just the clone it replaces.
-    expect(code).toContain('styleSwappedImage(img, origCanvases[i], cc)');
+    expect(IFRAME_CAPTURE_HELPER_SCRIPT).toContain('styleSwappedImage(img, origCanvases[i], cc)');
   });
 
   it('applies each allowlisted property onto the replacement <img>', () => {
     // A list nothing reads would pass every assertion above.
-    expect(shippedCode()).toMatch(/img\.style\.setProperty\(prop, value\)/);
+    const live = Object.fromEntries(CANVAS_SWAP_PROPS.map((prop) => [prop, `live ${prop}`]));
+    expect(swap(live).written).toEqual(live);
   });
 
   it('sizes the replacement to the canvas border box', () => {
     // The computed `width` resolves to the *content* box, so an <img> given it measures
     // narrower than a bordered canvas and shifts whatever is laid out beside it.
-    const code = shippedCode();
-    expect(code).toContain("img.style.setProperty('box-sizing', 'border-box')");
-    expect(code).toMatch(/setProperty\('width', origCanvas\.offsetWidth \+ 'px'\)/);
-    expect(code).toMatch(/setProperty\('height', origCanvas\.offsetHeight \+ 'px'\)/);
+    expect(swap({}, '', { w: 104, h: 54 }).written).toEqual({
+      'box-sizing': 'border-box',
+      width: '104px',
+      height: '54px',
+    });
   });
 });
 
@@ -121,7 +137,7 @@ describe('capture clone styling', () => {
   it('never assigns a computed cssText onto the clone', () => {
     // Any `... = [window.]getComputedStyle(...).cssText`, however the target is spelled.
     const assignsComputedCssText = /=\s*(?:window\.)?getComputedStyle\([^)]*\)\s*\.cssText/;
-    expect(shippedCode()).not.toMatch(assignsComputedCssText);
+    expect(IFRAME_CAPTURE_HELPER_SCRIPT).not.toMatch(assignsComputedCssText);
   });
 
   it('carries the cloned canvas inline style onto its replacement <img>', () => {
@@ -129,15 +145,16 @@ describe('capture clone styling', () => {
     // inline style is load-bearing: a canvas positioned or sized by `style=` keeps
     // that box after the swap. Under the wipe this copied the empty string.
     // (Layered under the computed positioning allowlist — see the canvas-swap describe above.)
-    expect(shippedCode()).toContain('img.style.cssText = cloneCanvas.style.cssText');
+    expect(swap({}, 'left: 4px').cssText).toBe('left: 4px');
   });
 
   it('still relies on the cloned <style> blocks it must not strip', () => {
     // Styling reaches the foreignObject only through these. Removing <style> the way
     // <link> is removed would take class-based styling down with it.
-    const code = shippedCode();
-    expect(code).toContain('querySelectorAll(\'link[rel="stylesheet"]\')');
-    expect(code).not.toMatch(/querySelectorAll\('style'\)[\s\S]{0,200}\.remove\(\)/);
+    expect(IFRAME_CAPTURE_HELPER_SCRIPT).toMatch(/querySelectorAll\(.link\[rel=/);
+    expect(IFRAME_CAPTURE_HELPER_SCRIPT).not.toMatch(
+      /querySelectorAll\("style"\)[\s\S]{0,200}\.remove\(\)/,
+    );
   });
 });
 
@@ -151,9 +168,7 @@ describe('captureScale', () => {
   // interface drawn in 11px type — legible to a person sitting in front of it at 3× the
   // density, illegible in the image.
   //
-  // The two implementations cannot share code — one of them is an ES5 string injected into
-  // an app iframe — so what is checked below (in "the injected capture script") is that they
-  // cannot disagree: the numbers in the shipped script are the exported constants, interpolated.
+  // Both captures run this one function; the iframe's has it bundled into its script.
 
   it('magnifies a phone-sized screen up to the edge a model can use', () => {
     const scale = captureScale(412, 915);
@@ -177,9 +192,8 @@ describe('captureScale', () => {
 
 describe('the injected capture script', () => {
   it('sizes its canvas by the same rule, with the same numbers', () => {
-    expect(IFRAME_CAPTURE_HELPER_SCRIPT).toContain(
-      `Math.min(${MAX_CAPTURE_SCALE}, Math.max(1, ${CAPTURE_TARGET_EDGE} / edge))`,
-    );
+    expect(IFRAME_CAPTURE_HELPER_SCRIPT).toContain(`MAX_CAPTURE_SCALE = ${MAX_CAPTURE_SCALE};`);
+    expect(IFRAME_CAPTURE_HELPER_SCRIPT).toContain(`CAPTURE_TARGET_EDGE = ${CAPTURE_TARGET_EDGE};`);
     // The scale has to reach the canvas, not just be computed next to it.
     expect(IFRAME_CAPTURE_HELPER_SCRIPT).toContain('svgToCanvas(svg, w, h, captureScale(w, h),');
     expect(IFRAME_CAPTURE_HELPER_SCRIPT).toContain('c.width = Math.max(1, Math.round(w * scale))');
@@ -199,59 +213,40 @@ describe('capture url() sanitize pass', () => {
   // `background-image`, a false debugging trail. The fix moves the quote inside the
   // lookahead. This pins both directions so it can't regress.
   //
-  // The regex is embedded in the injected ES5 string, so we lift the real literal out
-  // of the shipped script rather than re-declaring a copy that could drift.
-
-  /** The actual `urlNotData` RegExp as it ships inside the capture script. */
-  function shippedUrlStripper(): RegExp {
-    // Evaluate the exact `/.../g` literal from the source so the test tracks the real
-    // pattern (the script string double-escapes backslashes for the template literal).
-    const m = IFRAME_CAPTURE_HELPER_SCRIPT.match(/var urlNotData = (\/.*?\/g);/);
-    if (!m)
-      throw new Error(
-        'urlNotData literal not found in capture script — did it move or get renamed?',
-      );
-    return new Function('return ' + m[1])() as RegExp;
-  }
-
-  function strip(css: string): string {
-    const re = shippedUrlStripper();
-    return css.replace(re, 'none');
-  }
 
   it('keeps a double-quoted data: URI (the form getComputedStyle emits)', () => {
     const css = 'background-image: url("data:image/png;base64,AAAA")';
-    expect(strip(css)).toBe(css);
+    expect(stripExternalUrls(css)).toBe(css);
   });
 
   it('keeps a single-quoted data: URI', () => {
     const css = "background-image: url('data:image/png;base64,AAAA')";
-    expect(strip(css)).toBe(css);
+    expect(stripExternalUrls(css)).toBe(css);
   });
 
   it('keeps an unquoted data: URI', () => {
     const css = 'background-image: url(data:image/png;base64,AAAA)';
-    expect(strip(css)).toBe(css);
+    expect(stripExternalUrls(css)).toBe(css);
   });
 
   it('keeps a data: URI with leading whitespace inside url()', () => {
     const css = 'background-image: url( "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" )';
-    expect(strip(css)).toBe(css);
+    expect(stripExternalUrls(css)).toBe(css);
   });
 
   it('strips a quoted remote URL (would taint the canvas)', () => {
-    const out = strip('background-image: url("https://example.com/bg.png")');
+    const out = stripExternalUrls('background-image: url("https://example.com/bg.png")');
     expect(out).toBe('background-image: none');
     expect(out).not.toContain('example.com');
   });
 
   it('strips an unquoted remote URL', () => {
-    const out = strip('background-image: url(https://example.com/bg.png)');
+    const out = stripExternalUrls('background-image: url(https://example.com/bg.png)');
     expect(out).toBe('background-image: none');
   });
 
   it('strips a remote URL but keeps a data: URI in the same declaration block', () => {
-    const out = strip(
+    const out = stripExternalUrls(
       '.a{background:url("https://x.com/a.png")} .b{background:url("data:image/png;base64,AAAA")}',
     );
     expect(out).toContain('data:image/png;base64,AAAA');

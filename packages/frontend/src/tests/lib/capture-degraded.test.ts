@@ -8,33 +8,19 @@
  * the surrounding DOM, and nothing marking it as partial. An agent looking at the
  * empty region concluded the app had rendered nothing there.
  *
- * Both halves of the contract are pinned here, lifted out of the shipped script
- * rather than re-declared (same approach as capture-xml-scrub.test.ts) so the test
- * tracks the code that actually runs:
+ * Both halves of the contract are pinned here, on the module the injected script is
+ * bundled from:
  *   - a rescued image goes out labelled, never bare
  *   - a rescue that finds no pixels goes out as the failure it is
  */
-import { describe, it, expect } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { IFRAME_CAPTURE_HELPER_SCRIPT } from '@yaar/shared';
-
-/** Lift one top-level `function name(...) {...}` declaration out of the script. */
-function extract(name: string): string {
-  const start = IFRAME_CAPTURE_HELPER_SCRIPT.indexOf(`function ${name}(`);
-  if (start === -1) throw new Error(`${name} not found in capture script — renamed or removed?`);
-  let depth = 0;
-  for (
-    let i = IFRAME_CAPTURE_HELPER_SCRIPT.indexOf('{', start);
-    i < IFRAME_CAPTURE_HELPER_SCRIPT.length;
-    i++
-  ) {
-    const ch = IFRAME_CAPTURE_HELPER_SCRIPT[i];
-    if (ch === '{') depth++;
-    else if (ch === '}' && --depth === 0) {
-      return IFRAME_CAPTURE_HELPER_SCRIPT.slice(start, i + 1);
-    }
-  }
-  throw new Error(`${name} declaration is unbalanced`);
-}
+import {
+  countVisibleFrames,
+  framesNote,
+  respond,
+  respondWithFallback,
+} from '@yaar/shared/iframe-scripts/capture';
 
 interface Posted {
   imageData: string | null;
@@ -42,33 +28,34 @@ interface Posted {
   degraded?: string[];
 }
 
-/** The real `respond`, wired to a fake parent window that records what it posted. */
-function shippedRespond() {
-  const posted: Posted[] = [];
-  const windowShim = { parent: { postMessage: (msg: Posted) => void posted.push(msg) } };
-  const fn = new Function('window', `${extract('respond')}; return respond;`)(windowShim) as (
-    requestId: string,
-    imageData: string | null,
-    reason?: string,
-    degraded?: string[],
-  ) => void;
-  return { respond: fn, posted };
-}
+/** What the script posted to its parent window, which in this document is itself. */
+let posted: Posted[];
+let restore: () => void;
 
-/** The real `respondWithFallback`, with its two collaborators injected. */
-function shippedRespondWithFallback(canvasPixels: string | null) {
-  const { respond, posted } = shippedRespond();
-  const fn = new Function(
-    'respond',
-    'largestCanvasCapture',
-    `${extract('respondWithFallback')}; return respondWithFallback;`,
-  )(respond, () => canvasPixels) as (requestId: string, reason: string, notes?: string[]) => void;
-  return { respondWithFallback: fn, posted };
+beforeEach(() => {
+  posted = [];
+  const spy = spyOn(window.parent, 'postMessage').mockImplementation(((msg: Posted) => {
+    posted.push(msg);
+  }) as typeof window.postMessage);
+  restore = () => spy.mockRestore();
+});
+
+afterEach(() => {
+  restore();
+  document.body.innerHTML = '';
+});
+
+/** The canvas the rescue finds: the largest in the document, holding these pixels. */
+function canvasHolding(pixels: string): void {
+  const canvas = document.createElement('canvas');
+  canvas.width = 10;
+  canvas.height = 10;
+  canvas.toDataURL = () => pixels;
+  document.body.append(canvas);
 }
 
 describe('capture response — degraded successes', () => {
   it('attaches degraded notes to a success', () => {
-    const { respond, posted } = shippedRespond();
     respond('req-1', 'data:image/webp;base64,AAA', undefined, ['2 <canvas> came back blank']);
     expect(posted[0]?.imageData).toBe('data:image/webp;base64,AAA');
     expect(posted[0]?.reason).toBeUndefined();
@@ -76,14 +63,12 @@ describe('capture response — degraded successes', () => {
   });
 
   it('leaves an unqualified success unchanged', () => {
-    const { respond, posted } = shippedRespond();
     respond('req-2', 'data:image/webp;base64,AAA', undefined, []);
     expect(posted[0]?.degraded).toBeUndefined();
     expect(posted[0]?.reason).toBeUndefined();
   });
 
   it('never attaches degraded notes to a failure — a null carries a reason instead', () => {
-    const { respond, posted } = shippedRespond();
     respond('req-3', null, 'taint', ['something']);
     expect(posted[0]?.imageData).toBeNull();
     expect(posted[0]?.reason).toBe('taint');
@@ -93,7 +78,7 @@ describe('capture response — degraded successes', () => {
 
 describe('capture response — largest-canvas rescue', () => {
   it('labels a rescued image with the failure it is standing in for', () => {
-    const { respondWithFallback, posted } = shippedRespondWithFallback('data:image/png;base64,ZZZ');
+    canvasHolding('data:image/png;base64,ZZZ');
     respondWithFallback('req-4', 'img-load-error', []);
 
     // The pixels arrive — this is still a success, not an error.
@@ -107,7 +92,7 @@ describe('capture response — largest-canvas rescue', () => {
   });
 
   it('keeps the notes the composite had already accumulated', () => {
-    const { respondWithFallback, posted } = shippedRespondWithFallback('data:image/png;base64,ZZZ');
+    canvasHolding('data:image/png;base64,ZZZ');
     respondWithFallback('req-5', 'serialize-error', ['3 <img> element(s) could not be inlined']);
 
     const notes = posted[0]?.degraded ?? [];
@@ -117,7 +102,6 @@ describe('capture response — largest-canvas rescue', () => {
   });
 
   it('reports the original failure when the rescue finds no pixels', () => {
-    const { respondWithFallback, posted } = shippedRespondWithFallback(null);
     respondWithFallback('req-6', 'taint', ['a note nobody will read']);
 
     // No image means the reason is the answer, and it must be the *composite's*
@@ -135,16 +119,6 @@ describe('capture response — largest-canvas rescue', () => {
  * degraded note of its own.
  */
 describe('capture — nested frames', () => {
-  function shippedCountVisibleFrames() {
-    return new Function('window', `${extract('countVisibleFrames')}; return countVisibleFrames;`)(
-      window,
-    ) as (root: Element) => number;
-  }
-
-  function shippedFramesNote() {
-    return new Function(`${extract('framesNote')}; return framesNote;`)() as (n: number) => string;
-  }
-
   /** happy-dom runs no layout, so each element gets the box a browser would give it. */
   function sized<T extends Element>(el: T, w: number, h: number): T {
     el.getBoundingClientRect = () => ({ width: w, height: h }) as DOMRect;
@@ -158,7 +132,7 @@ describe('capture — nested frames', () => {
       sized(document.createElement('embed'), 100, 100),
       sized(document.createElement('object'), 50, 50),
     );
-    expect(shippedCountVisibleFrames()(root)).toBe(3);
+    expect(countVisibleFrames(root)).toBe(3);
   });
 
   it('skips frames that leave no hole in the picture', () => {
@@ -171,7 +145,7 @@ describe('capture — nested frames', () => {
     root.append(hiddenByStyle, invisible, zeroSize);
     document.body.append(root);
     try {
-      expect(shippedCountVisibleFrames()(root)).toBe(0);
+      expect(countVisibleFrames(root)).toBe(0);
     } finally {
       root.remove();
     }
@@ -180,18 +154,18 @@ describe('capture — nested frames', () => {
   it('reports zero for a document with no frames', () => {
     const root = document.createElement('div');
     root.append(sized(document.createElement('img'), 100, 100));
-    expect(shippedCountVisibleFrames()(root)).toBe(0);
+    expect(countVisibleFrames(root)).toBe(0);
   });
 
   it('names the count and the way out', () => {
-    const note = shippedFramesNote()(2);
+    const note = framesNote(2);
     expect(note).toContain('2 nested frame(s)');
     expect(note).toContain('defineApp({ onCapture })');
   });
 
   it('is wired into the default capture, counted on the live document', () => {
-    const body = extract('defaultCapture');
-    expect(body).toContain('countVisibleFrames(docEl)');
-    expect(body).toContain('notes.push(framesNote(framesMissing))');
+    // The shipped bundle: a run of defaultCapture needs layout and an image decoder.
+    expect(IFRAME_CAPTURE_HELPER_SCRIPT).toContain('countVisibleFrames(docEl)');
+    expect(IFRAME_CAPTURE_HELPER_SCRIPT).toContain('notes.push(framesNote(framesMissing))');
   });
 });

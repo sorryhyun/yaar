@@ -1,4 +1,4 @@
-.PHONY: dev claude codex claude-dev claude-dev-mobile codex-dev termux claude-windows codex-windows server install lint build build-exe clean test test-frontend test-server test-shared test-lib test-integration bench claude-bench mobile-bench screencast-bench codex-types design design-preview
+.PHONY: dev claude codex claude-dev claude-dev-mobile codex-dev termux claude-windows codex-windows server install lint build build-exe clean test test-frontend test-server test-shared test-lib test-integration bench claude-bench mobile-bench screencast-bench codex-types design design-preview iframe-scripts
 
 # GNU make on Windows runs recipes with cmd.exe by default, which can't parse
 # the POSIX `VAR=1 ./script.sh` lines below. Route recipes through Git Bash
@@ -145,6 +145,11 @@ codex-types:
 design:
 	bun scripts/codegen/design-tokens.ts
 	bun scripts/codegen/design-previews.ts
+
+# Re-bundle the scripts injected into app iframes (packages/shared/src/iframe-scripts/ and
+# the src/dom/ modules they share with the desktop) into injected-scripts.generated.ts.
+iframe-scripts:
+	bun scripts/codegen/iframe-scripts.ts
 
 # Serve the generated preview cards for visual review — no server, no `make dev`.
 # file:// is blocked by browser automation, so review over http.

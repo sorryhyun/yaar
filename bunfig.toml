@@ -59,6 +59,7 @@ ignorePatterns = [
   "config/",
   "packages/server/src/providers/codex/generated/",
   "packages/frontend/src/styles/base/tokens.css",
+  "packages/shared/src/injected-scripts.generated.ts",
   "hosts/android/app/src/main/assets/yaar-host.js",
   # Artboard fragments: the canvas renders these literally, and one of them is a
   # terminal transcript inside `white-space: pre-wrap`, which reflowing rewrites.

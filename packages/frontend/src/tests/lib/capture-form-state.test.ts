@@ -6,49 +6,13 @@
  * screenshotted as a form of empty boxes while the live DOM was populated, and
  * an agent looking at the capture would report a rendering bug that isn't there.
  *
- * There are two copies of the fix — the frontend's monitor capture (TS) and the
- * iframe self-capture (an injected ES5 string that cannot import it) — so both
- * are pinned here. The ES5 one is lifted out of the shipped script rather than
- * re-declared, so the test tracks the code that actually runs.
+ * Both pipelines run the one `inlineFormState` in `@yaar/shared/dom`: the monitor capture
+ * imports it, and the iframe self-capture has it bundled into its injected script.
  */
 import { describe, it, expect, beforeEach } from 'bun:test';
-import { IFRAME_CAPTURE_HELPER_SCRIPT } from '@yaar/shared';
-import { inlineFormState as frontendInlineFormState } from '@/lib/captureMonitorScreenshot';
+import { inlineFormState } from '@yaar/shared/dom';
 
-type InlineFormState = (clone: HTMLElement, original: HTMLElement) => void;
-
-/** The real `inlineFormState` as it ships inside the injected capture script. */
-function shippedInlineFormState(): InlineFormState {
-  const start = IFRAME_CAPTURE_HELPER_SCRIPT.indexOf('function inlineFormState(');
-  if (start === -1)
-    throw new Error('inlineFormState not found in capture script — did it move or get renamed?');
-  // Brace-count to the end of the declaration so the extraction can't drift with
-  // whatever happens to follow it in the file.
-  let depth = 0;
-  let end = -1;
-  for (
-    let i = IFRAME_CAPTURE_HELPER_SCRIPT.indexOf('{', start);
-    i < IFRAME_CAPTURE_HELPER_SCRIPT.length;
-    i++
-  ) {
-    const ch = IFRAME_CAPTURE_HELPER_SCRIPT[i];
-    if (ch === '{') depth++;
-    else if (ch === '}' && --depth === 0) {
-      end = i + 1;
-      break;
-    }
-  }
-  if (end === -1) throw new Error('inlineFormState declaration is unbalanced');
-  const src = IFRAME_CAPTURE_HELPER_SCRIPT.slice(start, end);
-  return new Function(`return (${src})`)() as InlineFormState;
-}
-
-const IMPLEMENTATIONS: Array<[string, InlineFormState]> = [
-  ['monitor capture (frontend)', frontendInlineFormState],
-  ['iframe self-capture (injected script)', shippedInlineFormState()],
-];
-
-describe.each(IMPLEMENTATIONS)('inlineFormState — %s', (_name, inlineFormState) => {
+describe('inlineFormState', () => {
   let root: HTMLElement;
 
   /** Clone the way the capture pipeline does, run the pass, return the clone. */
