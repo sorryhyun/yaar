@@ -20,7 +20,9 @@ src/
 ├── components/
 │   ├── desktop/           # DesktopSurface, WindowManager, DesktopIcons, DesktopStatusBar, AgentStatus, PhoneGestures, PhoneTextSelection
 │   ├── drawing/           # DrawingOverlay
-│   ├── command-palette/   # CommandPalette (primary user input)
+│   ├── command-palette/   # CommandPalette (primary user input) composes the hooks and
+│   │                      # pieces beside it: useMentions, useSheetHandleGesture (phone),
+│   │                      # usePaletteHeight (`--palette-h`), useImageDrop, AttachmentStrips, …
 │   ├── taskbar/           # Taskbar (always-visible navigation)
 │   ├── overlays/          # Floating/transient layers (dialogs, toasts, panels, etc.)
 │   └── window/            # WindowFrame, ContentRenderer, LockOverlay, SnapPreview, SelectionActionInput
@@ -71,7 +73,7 @@ Recognised by `lib/gestures.ts` (pure arithmetic: `swipeDirection`, `dragAxis`, 
 
 | Gesture | Effect | How the touch is caught |
 |---|---|---|
-| Pull **up** from the bottom handle | Raises the command palette (`paletteSheetOpen`, ui slice) and opens the keyboard. The collapsed sheet follows the finger and the lift decides (see below) | The handle is shell DOM at the bottom edge — `CommandPalette` owns this one |
+| Pull **up** from the bottom handle | Raises the command palette (`paletteSheetOpen`, ui slice) and opens the keyboard. The collapsed sheet follows the finger and the lift decides (see below) | The handle is shell DOM at the bottom edge — `CommandPalette` owns this one (`useSheetHandleGesture`) |
 | Pull **up**, from anywhere nothing scrolls | The same, from further up (the bottom edge is also the system's navigation gesture). All three catchers (handle, document, frame) go through `lib/palette-sheet.ts`: `trackPaletteRaise` while the finger is down, `finishPaletteRaise` on the lift, `cancelPaletteRaise` on a cancel. Refused over a full-screen card | `document` listeners (`canRaiseFrom` — a scroller with anything left below keeps the drag), plus the frame script for an app card (`touchPan` with `axis: 'y'` and a negative `dy`, sent only when every scroller in the app is at its bottom) |
 | **Drag sideways** | Pans along the strip: the previous / next monitor, the **CLI** off the left end, or a **new monitor** off the right end while the session has room (`MAX_MONITORS`; clamped — no wrap) | `document` listeners — over a window too, as long as nothing under the finger wants that drag — plus 20px gutters at `--z-gesture` at each side edge, because a touch inside an app card's iframe reaches no listener here. A gutter touch that was a tap is replayed to the element underneath |
 | Pull **down**, from anywhere nothing scrolls | Brings the status/notification shade down with the finger (`notificationShadeOpen`, ui slice) | `document` listeners, plus the same frame script for an app card (`touchPan` with `axis: 'y'`, sent only when every scroller in the app is at its top) |
@@ -165,4 +167,4 @@ Bidirectional agent-to-iframe communication. Frontend relays between server (Web
 
 Bun test + Testing Library + happy-dom. Store tests use `useDesktopStore.getState()` directly. Reset store in `beforeEach` for isolation.
 
-The package's `test` script passes **`--isolate`**, and component tests that `mock.module('@/hooks/useAgentConnection')` (`ConfirmDialog`, `UserPrompt`, the two `CommandPalette` files) depend on it — without it their stubs leak into later files (`reset-delivery.test.tsx`). Rationale: the `yaar-testing` skill.
+The package's `test` script passes **`--isolate`**, and component tests that `mock.module('@/hooks/useAgentConnection')` (`ConfirmDialog`, `UserPrompt`, the `CommandPalette` files) depend on it — without it their stubs leak into later files (`reset-delivery.test.tsx`). Rationale: the `yaar-testing` skill.
