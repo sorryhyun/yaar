@@ -27,16 +27,19 @@
  * (as a composing keydown), so swallowing it would force users to press Enter
  * twice to submit — the guard would introduce the very annoyance it prevents.
  */
-import { installGuard } from './prelude.js';
-export const IFRAME_IME_GUARD_SCRIPT = `
-(function() {
-  ${installGuard('__yaarImeGuardInstalled')}
+import { installOnce } from './install-once.js';
+
+export function install(): void {
+  if (!installOnce('__yaarImeGuardInstalled')) return;
   if (/Win/.test(navigator.platform)) return;
 
-  window.addEventListener('keydown', function(e) {
-    if (e.isComposing || e.keyCode === 229) {
-      e.stopPropagation();
-    }
-  }, true);
-})();
-`;
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.isComposing || e.keyCode === 229) {
+        e.stopPropagation();
+      }
+    },
+    true,
+  );
+}

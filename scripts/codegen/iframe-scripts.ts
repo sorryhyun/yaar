@@ -20,9 +20,19 @@ const TARGET = join(SHARED, 'src/injected-scripts.generated.ts');
 
 /** Constant name → module in packages/shared/src/iframe-scripts/. */
 const SCRIPTS = {
+  IFRAME_IME_GUARD_SCRIPT: 'ime-guard',
+  IFRAME_AUTOFILL_GUARD_SCRIPT: 'autofill-guard',
   IFRAME_CAPTURE_HELPER_SCRIPT: 'capture',
+  IFRAME_VERB_SDK_SCRIPT: 'verb-sdk',
+  IFRAME_STORAGE_SDK_SCRIPT: 'storage-sdk',
+  IFRAME_FETCH_PROXY_SCRIPT: 'fetch-proxy',
+  IFRAME_APP_PROTOCOL_SCRIPT: 'app-protocol',
   IFRAME_CONTEXTMENU_SCRIPT: 'contextmenu',
+  IFRAME_NOTIFICATIONS_SDK_SCRIPT: 'notifications-sdk',
+  IFRAME_DEVICE_SDK_SCRIPT: 'device-sdk',
   IFRAME_TEXT_SELECTION_SCRIPT: 'text-selection',
+  IFRAME_WINDOWS_SDK_SCRIPT: 'windows-sdk',
+  IFRAME_CONSOLE_CAPTURE_SCRIPT: 'console-capture',
 };
 
 /**

@@ -3,19 +3,31 @@
 
 /** What the scripts below were built from. Read by injected-scripts-sync.test.ts only. */
 export const INJECTED_SCRIPT_INPUTS = {
-  sha256: '25312a7f4238e73fb498bbbb67ea8af6185fe592c0c235a750972ee51656e982',
+  sha256: 'b292784fccba029c724de56615b0205f406cf1111c18e9a08bbc5890ff232328',
   files: [
     'src/capture-scale.ts',
     'src/dom/editable.ts',
     'src/dom/form-state.ts',
     'src/dom/index.ts',
+    'src/dom/outside-yaar.ts',
     'src/dom/text-range.ts',
     'src/dom/touch-drag.ts',
     'src/dom/xml-scrub.ts',
+    'src/iframe-scripts/app-protocol.ts',
+    'src/iframe-scripts/autofill-guard.ts',
     'src/iframe-scripts/capture.ts',
+    'src/iframe-scripts/console-capture.ts',
     'src/iframe-scripts/contextmenu.ts',
+    'src/iframe-scripts/device-sdk.ts',
+    'src/iframe-scripts/fetch-proxy.ts',
+    'src/iframe-scripts/ime-guard.ts',
     'src/iframe-scripts/install-once.ts',
+    'src/iframe-scripts/notifications-sdk.ts',
+    'src/iframe-scripts/prelude.ts',
+    'src/iframe-scripts/storage-sdk.ts',
     'src/iframe-scripts/text-selection.ts',
+    'src/iframe-scripts/verb-sdk.ts',
+    'src/iframe-scripts/windows-sdk.ts',
   ],
   constants: [
     'APP_MSG.arrowDragEnd',
@@ -24,16 +36,118 @@ export const INJECTED_SCRIPT_INPUTS = {
     'APP_MSG.captureRequest',
     'APP_MSG.captureResponse',
     'APP_MSG.click',
+    'APP_MSG.close',
+    'APP_MSG.commandRequest',
+    'APP_MSG.commandResponse',
+    'APP_MSG.console',
     'APP_MSG.cursorMove',
+    'APP_MSG.describeRequest',
+    'APP_MSG.describeResponse',
+    'APP_MSG.deviceRequest',
+    'APP_MSG.deviceSetFullscreen',
+    'APP_MSG.deviceUpdate',
     'APP_MSG.dragStart',
+    'APP_MSG.drop',
+    'APP_MSG.dropAccept',
+    'APP_MSG.evalRequest',
+    'APP_MSG.evalResponse',
+    'APP_MSG.event',
     'APP_MSG.fileDrop',
+    'APP_MSG.interaction',
     'APP_MSG.keydown',
+    'APP_MSG.manifestRequest',
+    'APP_MSG.manifestResponse',
+    'APP_MSG.notificationsUpdate',
+    'APP_MSG.openUrl',
+    'APP_MSG.queryRequest',
+    'APP_MSG.queryResponse',
+    'APP_MSG.ready',
+    'APP_MSG.streamFrame',
+    'APP_MSG.subscriptionUpdate',
     'APP_MSG.textSelection',
     'APP_MSG.textSelectionCommand',
     'APP_MSG.touchPan',
     'PALETTE_DARK.accent',
   ],
 };
+
+export const IFRAME_IME_GUARD_SCRIPT = `
+(() => {
+  // src/iframe-scripts/install-once.ts
+  function installOnce(flag) {
+    const flags = window;
+    if (flags[flag])
+      return false;
+    flags[flag] = true;
+    return true;
+  }
+
+  // src/iframe-scripts/ime-guard.ts
+  function install() {
+    if (!installOnce("__yaarImeGuardInstalled"))
+      return;
+    if (/Win/.test(navigator.platform))
+      return;
+    window.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229) {
+        e.stopPropagation();
+      }
+    }, true);
+  }
+
+  // src/iframe-scripts/ime-guard.entry.ts
+  install();
+})();
+`;
+
+export const IFRAME_AUTOFILL_GUARD_SCRIPT = `
+(() => {
+  // src/iframe-scripts/install-once.ts
+  function installOnce(flag) {
+    const flags = window;
+    if (flags[flag])
+      return false;
+    flags[flag] = true;
+    return true;
+  }
+
+  // src/iframe-scripts/autofill-guard.ts
+  function stamp(el) {
+    if (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA")
+      return;
+    if (el.type === "password" || el.hasAttribute("autocomplete"))
+      return;
+    el.setAttribute("autocomplete", "off");
+  }
+  function sweep(node) {
+    if (node.nodeType !== 1)
+      return;
+    const el = node;
+    stamp(el);
+    const fields = el.querySelectorAll("input, textarea");
+    for (let i = 0;i < fields.length; i++)
+      stamp(fields[i]);
+  }
+  function install() {
+    if (!installOnce("__yaarAutofillGuardInstalled"))
+      return;
+    if (typeof MutationObserver === "undefined")
+      return;
+    new MutationObserver((records) => {
+      for (let i = 0;i < records.length; i++) {
+        const added = records[i].addedNodes;
+        for (let j = 0;j < added.length; j++)
+          sweep(added[j]);
+      }
+    }).observe(document, { childList: true, subtree: true });
+    if (document.documentElement)
+      sweep(document.documentElement);
+  }
+
+  // src/iframe-scripts/autofill-guard.entry.ts
+  install();
+})();
+`;
 
 export const IFRAME_CAPTURE_HELPER_SCRIPT = `
 (() => {
@@ -450,6 +564,1378 @@ export const IFRAME_CAPTURE_HELPER_SCRIPT = `
 })();
 `;
 
+export const IFRAME_VERB_SDK_SCRIPT = `
+(() => {
+  // src/iframe-scripts/install-once.ts
+  function installOnce(flag) {
+    const flags = window;
+    if (flags[flag])
+      return false;
+    flags[flag] = true;
+    return true;
+  }
+
+  // src/iframe-scripts/prelude.ts
+  function yaarNamespace() {
+    window.yaar = window.yaar || {};
+    return window.yaar;
+  }
+  function connectApi() {
+    let urlToken = "";
+    let base = "";
+    let origin = "";
+    try {
+      const params = new URLSearchParams(location.search);
+      urlToken = params.get("__yaar_token") || "";
+      if (urlToken && !window.__YAAR_TOKEN__)
+        window.__YAAR_TOKEN__ = urlToken;
+      const api = params.get("__yaar_api");
+      if (api && /^https?:\\/\\/[a-zA-Z0-9.:_-]+$/.test(api)) {
+        base = api.replace(/\\/$/, "");
+        try {
+          origin = new URL(base).origin;
+        } catch {}
+      }
+    } catch {}
+    const token = () => window.__YAAR_TOKEN__ || urlToken;
+    return {
+      base,
+      origin,
+      token,
+      headers(extra = {}) {
+        const t = token();
+        if (t)
+          extra["X-Iframe-Token"] = t;
+        return extra;
+      }
+    };
+  }
+  function responseFromProxyPayload(data) {
+    let body = data.body;
+    if (data.bodyEncoding === "base64") {
+      const bin = atob(data.body);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0;i < bin.length; i++)
+        bytes[i] = bin.charCodeAt(i);
+      body = bytes.buffer;
+    }
+    return new Response(body, {
+      status: data.status,
+      statusText: data.statusText,
+      headers: data.headers
+    });
+  }
+
+  // src/iframe-scripts/verb-sdk.ts
+  function install() {
+    if (!installOnce("__yaarVerbInstalled"))
+      return;
+    const yaar = yaarNamespace();
+    const api = connectApi();
+    function jsonHeaders() {
+      return api.headers({ "Content-Type": "application/json" });
+    }
+    const RETRY_DELAYS_MS = [1000, 3000];
+    function callVerb(verb, uri, payload, attempt = 0) {
+      const body = { verb, uri };
+      if (payload !== undefined)
+        body.payload = payload;
+      return fetch(api.base + "/api/verb", {
+        method: "POST",
+        headers: jsonHeaders(),
+        body: JSON.stringify(body)
+      }).then((res) => {
+        return res.json().then((envelope) => {
+          if (res.status === 503 && envelope.retryable && attempt < RETRY_DELAYS_MS.length) {
+            return new Promise((resolve) => {
+              setTimeout(resolve, RETRY_DELAYS_MS[attempt]);
+            }).then(() => {
+              return callVerb(verb, uri, payload, attempt + 1);
+            });
+          }
+          if (!res.ok)
+            throw new Error(envelope.error || "Verb call failed");
+          if (!envelope.ok) {
+            const verbErr = new Error(envelope.error || "Verb error");
+            if (envelope.details !== undefined)
+              verbErr.details = envelope.details;
+            throw verbErr;
+          }
+          if (envelope.images)
+            return { data: envelope.data, images: envelope.images };
+          return envelope.data;
+        });
+      });
+    }
+    yaar.invoke = (uri, payload) => callVerb("invoke", uri, payload);
+    yaar.read = (uri, options) => callVerb("read", uri, options);
+    yaar.list = (uri) => callVerb("list", uri);
+    yaar.describe = (uri) => callVerb("describe", uri);
+    yaar.delete = (uri) => callVerb("delete", uri);
+    const subscriptions = {};
+    window.addEventListener("message", (e) => {
+      if (!e.data)
+        return;
+      if (e.data.type === "yaar:subscription-update") {
+        const id = e.data.subscriptionId;
+        if (subscriptions[id]) {
+          try {
+            subscriptions[id](e.data.uri);
+          } catch {}
+        }
+        return;
+      }
+      if (e.data.type === "yaar:stream-frame") {
+        const sid = e.data.subscriptionId;
+        if (subscriptions[sid]) {
+          try {
+            subscriptions[sid](e.data.frame);
+          } catch {}
+        }
+        return;
+      }
+    });
+    function openSubscription(uri, callback, body) {
+      body.uri = uri;
+      body.action = "subscribe";
+      return fetch(api.base + "/api/verb/subscribe", {
+        method: "POST",
+        headers: jsonHeaders(),
+        body: JSON.stringify(body)
+      }).then((res) => {
+        return res.json();
+      }).then((data) => {
+        if (data.error)
+          throw new Error(data.error);
+        const serverId = data.subscriptionId;
+        subscriptions[serverId] = callback;
+        return function unsubscribe() {
+          delete subscriptions[serverId];
+          return fetch(api.base + "/api/verb/subscribe", {
+            method: "POST",
+            headers: jsonHeaders(),
+            body: JSON.stringify({ action: "unsubscribe", subscriptionId: serverId })
+          }).then(() => {});
+        };
+      });
+    }
+    yaar.subscribe = (uri, callback) => {
+      return openSubscription(uri, callback, { mode: "change" });
+    };
+    yaar.stream = (uri, onFrame, opts) => {
+      const body = { mode: "stream" };
+      if (opts && Array.isArray(opts.kinds))
+        body.kinds = opts.kinds;
+      return openSubscription(uri, onFrame, body);
+    };
+    function callShared(body) {
+      return fetch(api.base + "/api/verb/shared", {
+        method: "POST",
+        headers: jsonHeaders(),
+        body: JSON.stringify(body)
+      }).then((res) => {
+        return res.json().then((data) => {
+          if (!res.ok || data.error)
+            throw new Error(data.error || "Shared value call failed");
+          return data;
+        });
+      });
+    }
+    yaar.shared = {
+      get: (key) => callShared({ action: "get", key }),
+      set: (key, value) => callShared({ action: "set", key, value })
+    };
+    yaar.fetch = (url, options) => {
+      const payload = { url };
+      if (options) {
+        if (options.method)
+          payload.method = options.method;
+        if (options.headers)
+          payload.headers = options.headers;
+        if (options.body)
+          payload.body = options.body;
+      }
+      return window.yaar.invoke("yaar://http", payload).then((data) => responseFromProxyPayload(typeof data === "string" ? JSON.parse(data) : data));
+    };
+  }
+
+  // src/iframe-scripts/verb-sdk.entry.ts
+  install();
+})();
+`;
+
+export const IFRAME_STORAGE_SDK_SCRIPT = `
+(() => {
+  // src/iframe-scripts/install-once.ts
+  function installOnce(flag) {
+    const flags = window;
+    if (flags[flag])
+      return false;
+    flags[flag] = true;
+    return true;
+  }
+
+  // src/iframe-scripts/prelude.ts
+  function yaarNamespace() {
+    window.yaar = window.yaar || {};
+    return window.yaar;
+  }
+  function connectApi() {
+    let urlToken = "";
+    let base = "";
+    let origin = "";
+    try {
+      const params = new URLSearchParams(location.search);
+      urlToken = params.get("__yaar_token") || "";
+      if (urlToken && !window.__YAAR_TOKEN__)
+        window.__YAAR_TOKEN__ = urlToken;
+      const api = params.get("__yaar_api");
+      if (api && /^https?:\\/\\/[a-zA-Z0-9.:_-]+$/.test(api)) {
+        base = api.replace(/\\/$/, "");
+        try {
+          origin = new URL(base).origin;
+        } catch {}
+      }
+    } catch {}
+    const token = () => window.__YAAR_TOKEN__ || urlToken;
+    return {
+      base,
+      origin,
+      token,
+      headers(extra = {}) {
+        const t = token();
+        if (t)
+          extra["X-Iframe-Token"] = t;
+        return extra;
+      }
+    };
+  }
+  function throwJsonError(res, fallback) {
+    return res.json().catch(() => ({ error: res.statusText })).then((err) => {
+      throw new Error(err.error || fallback);
+    });
+  }
+
+  // src/iframe-scripts/storage-sdk.ts
+  function encodePath(p) {
+    return p.split("/").map(encodeURIComponent).join("/");
+  }
+  function traverses(p) {
+    return p.split("/").indexOf("..") !== -1;
+  }
+  function stripLeadingSlashes(p) {
+    return p.replace(/^\\/+/, "");
+  }
+  function decodePath(p) {
+    try {
+      return p.split("/").map(decodeURIComponent).join("/");
+    } catch {
+      return p;
+    }
+  }
+  var REST_PREFIX = /^\\/?api\\/storage(?:\\/|$)/;
+  var APP_STORAGE_URI = /^yaar:\\/\\/apps\\/([^/]+)\\/storage(?:\\/|$)/;
+  var STORAGE_URI = /^yaar:\\/\\/storage(?:\\/|$)/;
+  function storageRefPath(ref) {
+    if (typeof ref !== "string")
+      return null;
+    let p = ref.trim();
+    if (!p)
+      return null;
+    const absolute = /^https?:\\/\\/[^/]*(\\/.*)?$/.exec(p);
+    if (absolute) {
+      p = absolute[1] || "/";
+      if (!REST_PREFIX.test(p))
+        return null;
+    }
+    const appScoped = APP_STORAGE_URI.exec(p);
+    if (appScoped) {
+      const rest = p.slice(appScoped[0].length);
+      p = "apps/" + appScoped[1] + (rest ? "/" + rest : "");
+    } else if (STORAGE_URI.test(p)) {
+      p = p.slice("yaar://storage".length);
+    } else if (p.indexOf("yaar://") === 0) {
+      return null;
+    } else if (REST_PREFIX.test(p)) {
+      p = decodePath(p.replace(REST_PREFIX, ""));
+    } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(p)) {
+      return null;
+    }
+    p = stripLeadingSlashes(p);
+    return traverses(p) ? null : p;
+  }
+  function pathError(ref, op) {
+    return new Error("storage." + op + ': "' + String(ref) + '" is not a storage path. Expected a path ' + 'like "shared/x.png" or "apps/self/x.png", or a yaar://storage/, ' + "yaar://apps/{id}/storage/ or /api/storage/ reference to one.");
+  }
+  function requirePath(ref, op) {
+    const p = storageRefPath(ref);
+    if (p === null)
+      throw pathError(ref, op);
+    return p;
+  }
+  function requestBody(data) {
+    if (typeof data === "string" || data instanceof Blob || data instanceof ArrayBuffer) {
+      return data;
+    }
+    if (data instanceof Uint8Array) {
+      return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    }
+    return String(data);
+  }
+  function install() {
+    if (!installOnce("__yaarStorageInstalled"))
+      return;
+    const yaar = yaarNamespace();
+    const api = connectApi();
+    yaar.storage = {
+      path: storageRefPath,
+      save: (path, data) => {
+        const p = storageRefPath(path);
+        if (p === null)
+          return Promise.reject(pathError(path, "save"));
+        return fetch(api.base + "/api/storage/" + encodePath(p), {
+          method: "POST",
+          headers: api.headers(),
+          body: requestBody(data)
+        }).then((res) => {
+          if (!res.ok)
+            return throwJsonError(res, "Save failed");
+          return res.json();
+        });
+      },
+      append: (path, data) => {
+        const p = storageRefPath(path);
+        if (p === null)
+          return Promise.reject(pathError(path, "append"));
+        return fetch(api.base + "/api/storage/" + encodePath(p) + "?append=true", {
+          method: "POST",
+          headers: api.headers(),
+          body: requestBody(data)
+        }).then((res) => {
+          if (!res.ok)
+            return throwJsonError(res, "Append failed");
+          return res.json();
+        });
+      },
+      read: (path, options) => {
+        const p = storageRefPath(path);
+        if (p === null)
+          return Promise.reject(pathError(path, "read"));
+        const mode = options && options.as || "auto";
+        return fetch(api.base + "/api/storage/" + encodePath(p), {
+          headers: api.headers()
+        }).then((res) => {
+          if (!res.ok)
+            return throwJsonError(res, "Read failed");
+          if (mode === "blob")
+            return res.blob();
+          if (mode === "arraybuffer")
+            return res.arrayBuffer();
+          if (mode === "json")
+            return res.json();
+          if (mode === "text")
+            return res.text();
+          const ct = res.headers.get("content-type") || "";
+          if (ct.includes("json"))
+            return res.json();
+          if (ct.startsWith("text/"))
+            return res.text();
+          return res.blob();
+        });
+      },
+      list: (dirPath) => {
+        const p = dirPath ? storageRefPath(dirPath) : "";
+        if (p === null)
+          return Promise.reject(pathError(dirPath, "list"));
+        return fetch(api.base + "/api/storage/" + encodePath(p) + "?list=true", {
+          headers: api.headers()
+        }).then((res) => {
+          if (!res.ok)
+            return throwJsonError(res, "List failed");
+          return res.json();
+        });
+      },
+      remove: (path) => {
+        const p = storageRefPath(path);
+        if (p === null)
+          return Promise.reject(pathError(path, "remove"));
+        return fetch(api.base + "/api/storage/" + encodePath(p), {
+          method: "DELETE",
+          headers: api.headers()
+        }).then((res) => {
+          if (!res.ok)
+            return throwJsonError(res, "Delete failed");
+          return res.json();
+        });
+      },
+      url: (path) => {
+        const base = api.base + "/api/storage/" + encodePath(requirePath(path, "url"));
+        const t = api.token();
+        return t ? base + "?__yaar_token=" + encodeURIComponent(t) : base;
+      }
+    };
+  }
+
+  // src/iframe-scripts/storage-sdk.entry.ts
+  install();
+})();
+`;
+
+export const IFRAME_FETCH_PROXY_SCRIPT = `
+(() => {
+  // src/dom/outside-yaar.ts
+  function isPublishedArtifact() {
+    return typeof window !== "undefined" && typeof window.claude?.use === "function";
+  }
+  function outsideYaar() {
+    if (isPublishedArtifact())
+      return true;
+    if (typeof window === "undefined")
+      return false;
+    if (window.parent !== window || window.__YAAR_TOKEN__)
+      return false;
+    try {
+      return !new URLSearchParams(window.location.search).get("__yaar_token");
+    } catch {
+      return true;
+    }
+  }
+  // src/iframe-scripts/install-once.ts
+  function installOnce(flag) {
+    const flags = window;
+    if (flags[flag])
+      return false;
+    flags[flag] = true;
+    return true;
+  }
+
+  // src/iframe-scripts/prelude.ts
+  function connectApi() {
+    let urlToken = "";
+    let base = "";
+    let origin = "";
+    try {
+      const params = new URLSearchParams(location.search);
+      urlToken = params.get("__yaar_token") || "";
+      if (urlToken && !window.__YAAR_TOKEN__)
+        window.__YAAR_TOKEN__ = urlToken;
+      const api = params.get("__yaar_api");
+      if (api && /^https?:\\/\\/[a-zA-Z0-9.:_-]+$/.test(api)) {
+        base = api.replace(/\\/$/, "");
+        try {
+          origin = new URL(base).origin;
+        } catch {}
+      }
+    } catch {}
+    const token = () => window.__YAAR_TOKEN__ || urlToken;
+    return {
+      base,
+      origin,
+      token,
+      headers(extra = {}) {
+        const t = token();
+        if (t)
+          extra["X-Iframe-Token"] = t;
+        return extra;
+      }
+    };
+  }
+  function responseFromProxyPayload(data) {
+    let body = data.body;
+    if (data.bodyEncoding === "base64") {
+      const bin = atob(data.body);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0;i < bin.length; i++)
+        bytes[i] = bin.charCodeAt(i);
+      body = bytes.buffer;
+    }
+    return new Response(body, {
+      status: data.status,
+      statusText: data.statusText,
+      headers: data.headers
+    });
+  }
+
+  // src/iframe-scripts/fetch-proxy.ts
+  function install() {
+    if (!installOnce("__yaarFetchProxyInstalled"))
+      return;
+    const api = connectApi();
+    const realFetch = window.fetch.bind(window);
+    let sessionId = "";
+    try {
+      const raw = new URLSearchParams(location.search).get("sessionId") || "";
+      if (/^[a-zA-Z0-9_-]+$/.test(raw))
+        sessionId = raw;
+    } catch {}
+    function addTokenHeader(input, init) {
+      const token = api.token();
+      if (!token)
+        return realFetch(input, init);
+      const newInit = Object.assign({}, init || {});
+      const headers = new Headers(newInit.headers || {});
+      headers.set("X-Iframe-Token", token);
+      newInit.headers = headers;
+      return realFetch(input, newInit);
+    }
+    const proxiedFetch = (input, init) => {
+      if (outsideYaar())
+        return realFetch(input, init);
+      let url;
+      if (input instanceof Request) {
+        url = input.url;
+      } else {
+        url = String(input);
+      }
+      if (/^(data|blob):/i.test(url)) {
+        return realFetch(input, init);
+      }
+      if (url.startsWith("/") || url.startsWith("./") || url.startsWith("../")) {
+        return addTokenHeader(input, init);
+      }
+      try {
+        const parsed = new URL(url, location.origin);
+        if (parsed.origin === location.origin || api.origin && parsed.origin === api.origin) {
+          return addTokenHeader(input, init);
+        }
+      } catch {
+        return addTokenHeader(input, init);
+      }
+      const method = init && init.method || (input instanceof Request ? input.method : "GET");
+      let headers = {};
+      if (init && init.headers) {
+        if (init.headers instanceof Headers) {
+          init.headers.forEach((v, k) => {
+            headers[k] = v;
+          });
+        } else if (Array.isArray(init.headers)) {
+          init.headers.forEach((pair) => {
+            headers[pair[0]] = pair[1];
+          });
+        } else {
+          headers = Object.assign({}, init.headers);
+        }
+      } else if (input instanceof Request) {
+        input.headers.forEach((v, k) => {
+          headers[k] = v;
+        });
+      }
+      const redirect = init && init.redirect || (input instanceof Request ? input.redirect : null);
+      let bodyPromise;
+      if (init && init.body != null) {
+        if (typeof init.body === "string") {
+          bodyPromise = Promise.resolve(init.body);
+        } else {
+          bodyPromise = new Response(init.body).text();
+        }
+      } else if (input instanceof Request && method !== "GET" && method !== "HEAD") {
+        bodyPromise = input.text();
+      } else {
+        bodyPromise = Promise.resolve(undefined);
+      }
+      return bodyPromise.then((bodyStr) => {
+        const payload = { url, method, headers };
+        if (bodyStr !== undefined)
+          payload.body = bodyStr;
+        if (sessionId)
+          payload.sessionId = sessionId;
+        if (redirect === "manual")
+          payload.redirect = "manual";
+        return realFetch(api.base + "/api/fetch", {
+          method: "POST",
+          headers: api.headers({ "Content-Type": "application/json" }),
+          body: JSON.stringify(payload)
+        });
+      }).then((proxyRes) => {
+        if (!proxyRes.ok) {
+          return proxyRes.json().then((err) => {
+            throw new Error(err.error || "Fetch proxy error: " + proxyRes.status);
+          });
+        }
+        return proxyRes.json();
+      }).then(responseFromProxyPayload);
+    };
+    window.fetch = proxiedFetch;
+  }
+
+  // src/iframe-scripts/fetch-proxy.entry.ts
+  install();
+})();
+`;
+
+export const IFRAME_APP_PROTOCOL_SCRIPT = `
+(() => {
+  // src/dom/outside-yaar.ts
+  function isPublishedArtifact() {
+    return typeof window !== "undefined" && typeof window.claude?.use === "function";
+  }
+  function outsideYaar() {
+    if (isPublishedArtifact())
+      return true;
+    if (typeof window === "undefined")
+      return false;
+    if (window.parent !== window || window.__YAAR_TOKEN__)
+      return false;
+    try {
+      return !new URLSearchParams(window.location.search).get("__yaar_token");
+    } catch {
+      return true;
+    }
+  }
+  // src/iframe-scripts/install-once.ts
+  function installOnce(flag) {
+    const flags = window;
+    if (flags[flag])
+      return false;
+    flags[flag] = true;
+    return true;
+  }
+
+  // src/iframe-scripts/prelude.ts
+  function yaarNamespace() {
+    window.yaar = window.yaar || {};
+    return window.yaar;
+  }
+
+  // src/iframe-scripts/app-protocol.ts
+  function isThenable(value) {
+    return !!value && typeof value.then === "function";
+  }
+  function errorText(err) {
+    return String(err && err.message || err);
+  }
+  var registration = null;
+  var aliasMap = {};
+  var dropHandlers = null;
+  function validateRegistration(input) {
+    const config = input;
+    if (!config || typeof config !== "object") {
+      throw new Error("[yaar] defineApp(): registration must be an object { appId, name, state, commands }.");
+    }
+    const problems = [];
+    if (typeof config.appId !== "string" || !config.appId) {
+      problems.push('missing required field "appId" (a stable string id for this app)');
+    }
+    if (typeof config.name !== "string" || !config.name) {
+      problems.push('missing required field "name" (the human-readable app name)');
+    }
+    function checkDescriptors(bag, kind, needsHandler) {
+      if (bag == null)
+        return;
+      if (typeof bag !== "object") {
+        problems.push('"' + kind + '" must be an object mapping names to descriptors');
+        return;
+      }
+      for (const key in bag) {
+        if (!Object.prototype.hasOwnProperty.call(bag, key))
+          continue;
+        const d = bag[key];
+        const at = kind + '["' + key + '"]';
+        if (!d || typeof d !== "object") {
+          problems.push(at + " must be a descriptor object" + (needsHandler ? " { description, handler }" : " { description }"));
+          continue;
+        }
+        if (typeof d.description !== "string" || !d.description) {
+          problems.push(at + ' is missing required field "description"');
+        }
+        if (needsHandler && typeof d.handler !== "function") {
+          problems.push(at + ' is missing required field "handler" (a function' + (kind === "state" ? " returning the state value)" : " handling the command)"));
+        }
+      }
+    }
+    checkDescriptors(config.state, "state", true);
+    checkDescriptors(config.commands, "commands", true);
+    checkDescriptors(config.events, "events", false);
+    if (config.debug != null && typeof config.debug !== "object" && typeof config.debug !== "function") {
+      problems.push('"debug" must be an object or a function returning one (it is what __debug evaluates to in a devtools preview)');
+    }
+    if (problems.length) {
+      const who = typeof config.appId === "string" && config.appId ? ' for app "' + config.appId + '"' : "";
+      throw new Error("[yaar] defineApp()" + who + \` is invalid:
+  - \` + problems.join(\`
+  - \`));
+    }
+  }
+  var appSurface = {
+    register: () => {
+      throw new Error('[yaar] app.register() has been removed. Register with \`export default defineApp({ id, name, state, commands, view })\` from "@bundled/yaar" instead - it registers before it mounts and is the shape the build reads.');
+    },
+    __registerApp: (config) => {
+      validateRegistration(config);
+      if (registration) {
+        throw new Error('[yaar] defineApp(): "' + registration.appId + '" is already registered in this window; "' + config.appId + '" cannot also register here. A window may host exactly one app, and defineApp() must be called exactly once at module scope.');
+      }
+      registration = config;
+      window.__yaarAppRegistered = true;
+      aliasMap = {};
+      const noReplay = [];
+      if (config.commands) {
+        for (const name in config.commands) {
+          const cmd = config.commands[name];
+          if (cmd.aliases) {
+            for (let i = 0;i < cmd.aliases.length; i++) {
+              aliasMap[cmd.aliases[i]] = name;
+            }
+          }
+          if (cmd.replay === "never") {
+            noReplay.push(name);
+            if (cmd.aliases) {
+              for (let a = 0;a < cmd.aliases.length; a++)
+                noReplay.push(cmd.aliases[a]);
+            }
+          }
+        }
+      }
+      if (typeof config.onCapture === "function") {
+        window.__yaarCaptureProvider = config.onCapture;
+      }
+      const readyMsg = { type: "yaar:app-ready", appId: config.appId };
+      if (noReplay.length)
+        readyMsg.noReplay = noReplay;
+      window.parent.postMessage(readyMsg, "*");
+    },
+    sendInteraction: (description) => {
+      let content;
+      let instructions;
+      let toMonitor;
+      if (typeof description === "string") {
+        content = description;
+      } else {
+        instructions = description.instructions;
+        toMonitor = description.toMonitor;
+        const payload = {};
+        for (const k in description) {
+          if (k !== "instructions" && k !== "toMonitor")
+            payload[k] = description[k];
+        }
+        content = JSON.stringify(payload);
+      }
+      window.parent.postMessage({
+        type: "yaar:app-interaction",
+        content,
+        instructions,
+        toMonitor: !!toMonitor
+      }, "*");
+    },
+    emit: (channel, payload, opts) => {
+      if (typeof channel !== "string" || !channel)
+        return;
+      window.parent.postMessage({
+        type: "yaar:app-event",
+        channel,
+        payload,
+        wakeAgent: !!(opts && opts.wakeAgent)
+      }, "*");
+    },
+    onDrop: (handlers) => {
+      dropHandlers = handlers && typeof handlers === "object" ? handlers : null;
+      const kinds = [];
+      if (dropHandlers && typeof dropHandlers.files === "function")
+        kinds.push("files");
+      if (dropHandlers && typeof dropHandlers.text === "function")
+        kinds.push("text");
+      window.parent.postMessage({ type: "yaar:drop-accept", kinds }, "*");
+    }
+  };
+  function memberNames(bag) {
+    const out = [];
+    if (bag) {
+      for (const k in bag)
+        out.push(k);
+    }
+    return out.sort();
+  }
+  var MAX_LISTED_NAMES = 40;
+  function editDistance(a, b) {
+    let prev = [];
+    for (let j = 0;j <= b.length; j++)
+      prev.push(j);
+    for (let i = 1;i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1;j <= b.length; j++) {
+        cur.push(Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1)));
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  function nearestName(name, candidates) {
+    const lower = String(name).toLowerCase();
+    let best = null;
+    let bestScore = Infinity;
+    for (let i = 0;i < candidates.length; i++) {
+      const c = candidates[i], lc = c.toLowerCase();
+      const d = editDistance(lower, lc);
+      const near = d <= Math.max(2, Math.floor(Math.min(lower.length, lc.length) / 3));
+      const contains = Math.min(lower.length, lc.length) >= 3 && (lower.indexOf(lc) !== -1 || lc.indexOf(lower) !== -1);
+      if (!near && !contains)
+        continue;
+      if (d < bestScore) {
+        best = c;
+        bestScore = d;
+      }
+    }
+    return best;
+  }
+  function didYouMean(name, candidates) {
+    const hit = nearestName(name, candidates);
+    return hit ? ' Did you mean "' + hit + '"?' : "";
+  }
+  function memberError(kind, name) {
+    const isCmd = kind === "command";
+    const label = isCmd ? "Unknown command: " + name : "Unknown state key: " + name;
+    if (!registration)
+      return label + ". No app is registered in this window.";
+    const otherBag = isCmd ? registration.state : registration.commands;
+    let otherName = name;
+    if (!isCmd && aliasMap[name])
+      otherName = aliasMap[name];
+    if (otherBag && otherBag[otherName]) {
+      return isCmd ? label + '. "' + name + '" is a state key, not a command - read it with query("' + name + '").' : label + '. "' + name + '" is a command, not a state key - run it with command("' + name + '").';
+    }
+    const own = memberNames(isCmd ? registration.commands : registration.state);
+    if (isCmd) {
+      const members = [];
+      for (let g = 0;g < own.length; g++) {
+        if (own[g].indexOf(name + "/") === 0)
+          members.push(own[g]);
+      }
+      if (members.length) {
+        return label + '. "' + name + '" is a command group, not a command - run one of its ' + "commands by its full name: " + members.join(", ");
+      }
+    }
+    const noun = isCmd ? "commands" : "state keys";
+    if (!own.length)
+      return label + ". This app registers no " + noun + ".";
+    let shown = own.slice(0, MAX_LISTED_NAMES).join(", ");
+    if (own.length > MAX_LISTED_NAMES) {
+      shown += ", ... (" + (own.length - MAX_LISTED_NAMES) + " more of " + own.length + " - describe() lists them all)";
+    }
+    return label + "." + didYouMean(name, own) + " Available " + noun + ": " + shown;
+  }
+  function paramsError(cmdName, descriptor, params) {
+    const schema = descriptor && descriptor.params;
+    if (!schema || typeof schema !== "object")
+      return null;
+    const props = schema.properties;
+    if (!props || typeof props !== "object")
+      return null;
+    const owns = (bag, k) => Object.prototype.hasOwnProperty.call(bag, k);
+    if (typeof params !== "object" || params === null || Array.isArray(params)) {
+      return cmdName + ": params must be an object, received " + (Array.isArray(params) ? "an array" : typeof params) + ".";
+    }
+    const missing = [];
+    const required = Array.isArray(schema.required) ? schema.required : [];
+    for (let i = 0;i < required.length; i++) {
+      if (params[required[i]] === undefined)
+        missing.push(required[i]);
+    }
+    const unknown = [];
+    if (schema.additionalProperties !== true) {
+      for (const k in params) {
+        if (owns(params, k) && !owns(props, k))
+          unknown.push(k);
+      }
+    }
+    if (!missing.length && !unknown.length)
+      return null;
+    const parts = [];
+    if (missing.length)
+      parts.push("missing required param: " + missing.join(", "));
+    const accepted = memberNames(props);
+    if (unknown.length) {
+      const hints = [];
+      for (let u = 0;u < unknown.length; u++) {
+        const hit = nearestName(unknown[u], accepted);
+        if (hit && !owns(params, hit))
+          hints.push(unknown[u] + " -> " + hit);
+      }
+      parts.push("unknown param: " + unknown.join(", ") + (hints.length ? " (did you mean " + hints.join(", ") + "?)" : ""));
+    }
+    return cmdName + ": " + parts.join("; ") + ". Accepted params: " + (accepted.length ? accepted.join(", ") : "(none)") + (required.length ? " (required: " + required.join(", ") + ")" : "") + ".";
+  }
+  function installDebugGlobal() {
+    if (Object.prototype.hasOwnProperty.call(window, "__debug"))
+      return;
+    Object.defineProperty(window, "__debug", {
+      configurable: true,
+      get: () => {
+        const hook = registration && registration.debug;
+        if (hook == null) {
+          throw new Error(registration ? '__debug: app "' + registration.appId + '" declares no debug hook. Add defineApp({ debug: () => ({ ...the module values to inspect }) }) and recompile.' : "__debug: the app has not registered (defineApp never ran, or threw before registering).");
+        }
+        return typeof hook === "function" ? hook() : hook;
+      }
+    });
+  }
+  var MAX_EVAL_CHARS = 16384;
+  function serializeEvalValue(value) {
+    let text;
+    try {
+      if (value === undefined)
+        text = "undefined";
+      else if (typeof value === "function")
+        text = String(value);
+      else if (typeof Node !== "undefined" && value instanceof Node)
+        text = String(value.outerHTML || value.nodeName);
+      else
+        text = JSON.stringify(value, null, 2);
+      if (text === undefined)
+        text = String(value);
+    } catch {
+      try {
+        text = String(value);
+      } catch {
+        text = "[unserializable value]";
+      }
+    }
+    if (text.length > MAX_EVAL_CHARS) {
+      text = text.slice(0, MAX_EVAL_CHARS) + \`
+... [truncated: \` + text.length + " chars total, " + MAX_EVAL_CHARS + " shown]";
+    }
+    return text;
+  }
+  function isCloneBuiltin(v) {
+    return typeof Date !== "undefined" && v instanceof Date || typeof RegExp !== "undefined" && v instanceof RegExp || typeof ArrayBuffer !== "undefined" && (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) || typeof Blob !== "undefined" && v instanceof Blob || typeof File !== "undefined" && v instanceof File || typeof ImageData !== "undefined" && v instanceof ImageData || typeof Error !== "undefined" && v instanceof Error;
+  }
+  var MAX_PLAIN_DEPTH = 64;
+  function plainifyPayload(payload) {
+    const srcs = [];
+    const outs = [];
+    const dropped = [];
+    function at(path, k) {
+      return path ? path + "." + k : String(k);
+    }
+    function walk(v, path, depth) {
+      if (v === null)
+        return null;
+      if (typeof v === "function" || typeof v === "symbol") {
+        dropped.push(path + " (" + typeof v + ")");
+        return;
+      }
+      if (typeof v !== "object")
+        return v;
+      if (typeof Node !== "undefined" && v instanceof Node) {
+        dropped.push(path + " (DOM " + (v.nodeName || "node") + ")");
+        return;
+      }
+      if (isCloneBuiltin(v))
+        return v;
+      if (depth > MAX_PLAIN_DEPTH) {
+        dropped.push(path + " (nested deeper than " + MAX_PLAIN_DEPTH + " levels)");
+        return;
+      }
+      const seenAt = srcs.indexOf(v);
+      if (seenAt !== -1)
+        return outs[seenAt];
+      const remember = (copy) => {
+        srcs.push(v);
+        outs.push(copy);
+        return copy;
+      };
+      if (Array.isArray(v)) {
+        const copy = remember([]);
+        for (let i = 0;i < v.length; i++)
+          copy.push(walk(v[i], path + "[" + i + "]", depth + 1));
+        return copy;
+      }
+      if (typeof Map !== "undefined" && v instanceof Map) {
+        const copy = remember(new Map);
+        v.forEach((val, key) => {
+          copy.set(walk(key, at(path, "<key>"), depth + 1), walk(val, at(path, String(key)), depth + 1));
+        });
+        return copy;
+      }
+      if (typeof Set !== "undefined" && v instanceof Set) {
+        const copy = remember(new Set);
+        v.forEach((val) => {
+          copy.add(walk(val, at(path, "<value>"), depth + 1));
+        });
+        return copy;
+      }
+      const copy = remember({});
+      let keys = [];
+      try {
+        keys = Object.keys(v);
+      } catch {
+        dropped.push((path || "(reply)") + " (keys unreadable)");
+      }
+      for (const k of keys) {
+        let got;
+        try {
+          got = v[k];
+        } catch {
+          dropped.push(at(path, k) + " (getter threw)");
+          continue;
+        }
+        copy[k] = walk(got, at(path, k), depth + 1);
+      }
+      return copy;
+    }
+    return { value: walk(payload, "", 0), dropped };
+  }
+  var MAX_REPORTED_PATHS = 5;
+  function uncloneablePaths(payload) {
+    if (typeof structuredClone !== "function")
+      return [];
+    const found = [];
+    const seen = [];
+    function classify(v) {
+      const t = typeof v;
+      if (t === "function" || t === "symbol")
+        return t;
+      if (v && typeof Node !== "undefined" && v instanceof Node)
+        return "DOM " + (v.nodeName || "node");
+      if (v && t === "object") {
+        return "Proxy - a solid-js store value reads as one; unwrap() it or return a plain copy";
+      }
+      return t;
+    }
+    function probe(v, path, depth) {
+      if (found.length >= MAX_REPORTED_PATHS)
+        return;
+      try {
+        structuredClone(v);
+        return;
+      } catch {}
+      const before = found.length;
+      const isNode = typeof Node !== "undefined" && v instanceof Node;
+      if (v && typeof v === "object" && !isNode && depth < MAX_PLAIN_DEPTH && seen.indexOf(v) === -1) {
+        seen.push(v);
+        if (Array.isArray(v)) {
+          for (let i = 0;i < v.length && found.length < MAX_REPORTED_PATHS; i++) {
+            probe(v[i], path + "[" + i + "]", depth + 1);
+          }
+        } else {
+          let keys = [];
+          try {
+            keys = Object.keys(v);
+          } catch {}
+          for (const k of keys) {
+            if (found.length >= MAX_REPORTED_PATHS)
+              break;
+            const where = path ? path + "." + k : k;
+            let child;
+            try {
+              child = v[k];
+            } catch {
+              found.push(where + " (getter threw)");
+              continue;
+            }
+            probe(child, where, depth + 1);
+          }
+        }
+      }
+      if (found.length === before)
+        found.push((path || "(the whole reply)") + " (" + classify(v) + ")");
+    }
+    probe(payload, "", 0);
+    return found;
+  }
+  function postToParent(payload) {
+    try {
+      window.parent.postMessage(payload, "*");
+      return null;
+    } catch (err) {
+      let plain;
+      try {
+        plain = plainifyPayload(payload);
+        window.parent.postMessage(plain.value, "*");
+      } catch {
+        const paths = uncloneablePaths(payload);
+        return String(err) + (paths.length ? " Offending value(s): " + paths.join(", ") + "." : "");
+      }
+      if (plain.dropped.length) {
+        try {
+          console.warn("[yaar] app protocol reply carried values structured clone cannot transfer, " + "so they were dropped: " + plain.dropped.join(", "));
+        } catch {}
+      }
+      return null;
+    }
+  }
+  function reply(type, requestId, payload) {
+    payload.type = type;
+    payload.requestId = requestId;
+    return postToParent(payload);
+  }
+  function settle(type, requestId, key, produce, mapValue) {
+    function succeed(value) {
+      const p = {};
+      p[key] = mapValue ? mapValue(value) : value;
+      const unsent = reply(type, requestId, p);
+      if (unsent)
+        fail(unsent);
+    }
+    function fail(err) {
+      const p = {};
+      p[key] = null;
+      p.error = String(err);
+      reply(type, requestId, p);
+    }
+    try {
+      const out = produce();
+      if (isThenable(out))
+        out.then(succeed).catch(fail);
+      else
+        succeed(out);
+    } catch (err) {
+      fail(err);
+    }
+  }
+  function buildManifest(registration) {
+    const manifest = {
+      appId: registration.appId,
+      name: registration.name,
+      state: {},
+      commands: {}
+    };
+    if (registration.events) {
+      manifest.events = {};
+      for (const evKey in registration.events) {
+        manifest.events[evKey] = { description: registration.events[evKey].description };
+      }
+    }
+    if (registration.keybindings)
+      manifest.keybindings = registration.keybindings;
+    if (registration.$defs)
+      manifest.$defs = registration.$defs;
+    if (registration.state) {
+      for (const key in registration.state) {
+        const s = registration.state[key];
+        manifest.state[key] = { description: s.description };
+        if (s.schema)
+          manifest.state[key].schema = s.schema;
+      }
+    }
+    if (registration.commands) {
+      for (const key in registration.commands) {
+        const c = registration.commands[key];
+        manifest.commands[key] = { description: c.description };
+        if (c.aliases)
+          manifest.commands[key].aliases = c.aliases;
+        if (c.params)
+          manifest.commands[key].params = c.params;
+        if (c.returns)
+          manifest.commands[key].returns = c.returns;
+        if (c.replay)
+          manifest.commands[key].replay = c.replay;
+      }
+    }
+    return manifest;
+  }
+  function direct(produce) {
+    return new Promise((resolve) => {
+      resolve(produce());
+    });
+  }
+  function rejectWith(message) {
+    return Promise.reject(new Error(message));
+  }
+  function agentDocs() {
+    try {
+      const el = document.getElementById("yaar-app-agent-docs");
+      return el ? JSON.parse(el.textContent || "null") : null;
+    } catch {
+      return null;
+    }
+  }
+  function standaloneSurface() {
+    return {
+      manifest: () => {
+        return registration ? buildManifest(registration) : null;
+      },
+      state: (key) => {
+        if (key === "__console")
+          return Promise.resolve(window.__YAAR_CONSOLE || []);
+        const entry = registration?.state?.[key];
+        if (!entry)
+          return rejectWith(memberError("state", key));
+        return direct(() => entry.handler());
+      },
+      command: (name, params) => {
+        const cmdName = aliasMap[name] || name;
+        const entry = registration?.commands?.[cmdName];
+        if (!entry)
+          return rejectWith(memberError("command", name));
+        const cmdParams = params || {};
+        const badParams = paramsError(cmdName, entry, cmdParams);
+        if (badParams)
+          return rejectWith(badParams);
+        return direct(() => entry.handler(cmdParams, { replayed: false })).then((v) => v === undefined ? null : v);
+      },
+      describe: (key) => {
+        if (!registration)
+          return rejectWith("No app is registered in this window.");
+        const cmdName = aliasMap[key] || key;
+        const entry = registration.commands && registration.commands[cmdName] || registration.state && registration.state[key];
+        if (!entry)
+          return rejectWith(memberError("command", key));
+        const { describe } = entry;
+        if (typeof describe !== "function")
+          return Promise.resolve(entry.description || null);
+        return direct(() => describe.call(entry)).then((v) => {
+          return v == null ? entry.description || null : String(v);
+        });
+      },
+      docs: (name) => {
+        const d = agentDocs();
+        if (!d)
+          return Promise.resolve(null);
+        const topics = d.topics || [];
+        if (name === undefined || name === null || name === "") {
+          return Promise.resolve({
+            skill: d.skill || null,
+            prompt: d.prompt || null,
+            topics: topics.map((t) => ({ name: t.name, description: t.description }))
+          });
+        }
+        for (let i = 0;i < topics.length; i++) {
+          if (topics[i].name === name)
+            return Promise.resolve(topics[i].body);
+        }
+        return rejectWith('No docs topic "' + name + '". Topics: ' + (topics.map((t) => t.name).join(", ") || "(none)") + ".");
+      }
+    };
+  }
+  function install() {
+    if (!installOnce("__yaarAppProtocolInstalled"))
+      return;
+    window.parent.postMessage({ type: "yaar:drop-accept", kinds: [] }, "*");
+    yaarNamespace().app = appSurface;
+    if (outsideYaar() && !Object.prototype.hasOwnProperty.call(window, "yaarApp")) {
+      window.yaarApp = standaloneSurface();
+    }
+    window.addEventListener("message", onMessage);
+  }
+  function onMessage(e) {
+    if (!e.data || !e.data.type)
+      return;
+    const msg = e.data;
+    const requestId = msg.requestId;
+    if (msg.type === "yaar:app-eval-request") {
+      const answerEval = (payload) => {
+        reply("yaar:app-eval-response", requestId, payload);
+      };
+      const evalFailed = (err) => {
+        answerEval({ error: errorText(err) });
+      };
+      try {
+        installDebugGlobal();
+        const out = (0, eval)(msg.expression);
+        if (isThenable(out)) {
+          out.then((v) => {
+            answerEval({ value: serializeEvalValue(v) });
+          }).catch(evalFailed);
+        } else {
+          answerEval({ value: serializeEvalValue(out) });
+        }
+      } catch (err) {
+        evalFailed(err);
+      }
+      return;
+    }
+    if (msg.type === "yaar:app-close") {
+      if (registration && typeof registration.onClose === "function") {
+        try {
+          registration.onClose();
+        } catch {}
+      }
+      return;
+    }
+    if (msg.type === "yaar:drop") {
+      if (msg.kind !== "files" && msg.kind !== "text")
+        return;
+      const handlers = dropHandlers;
+      if (!handlers || typeof handlers[msg.kind] !== "function")
+        return;
+      const dropFailed = (err) => {
+        console.error("[yaar] app.onDrop " + msg.kind + " handler failed", err);
+      };
+      try {
+        const dropOut = msg.kind === "files" ? handlers.files(Array.from(msg.files || [])) : handlers.text(String(msg.text || ""), msg.source || null);
+        if (isThenable(dropOut))
+          dropOut.then(null, dropFailed);
+      } catch (err) {
+        dropFailed(err);
+      }
+      return;
+    }
+    if (msg.type === "yaar:app-manifest-request") {
+      if (!registration) {
+        reply("yaar:app-manifest-response", requestId, { manifest: null, error: "No app registered" });
+        return;
+      }
+      reply("yaar:app-manifest-response", requestId, { manifest: buildManifest(registration) });
+      return;
+    }
+    if (msg.type === "yaar:app-query-request") {
+      if (msg.stateKey === "__console") {
+        reply("yaar:app-query-response", requestId, { data: window.__YAAR_CONSOLE || [] });
+        return;
+      }
+      const entry = registration?.state?.[msg.stateKey];
+      if (!entry) {
+        reply("yaar:app-query-response", requestId, {
+          data: null,
+          error: memberError("state", msg.stateKey)
+        });
+        return;
+      }
+      settle("yaar:app-query-response", requestId, "data", () => entry.handler());
+      return;
+    }
+    if (msg.type === "yaar:app-command-request") {
+      let cmdName = msg.command;
+      if (aliasMap[cmdName])
+        cmdName = aliasMap[cmdName];
+      const entry = registration?.commands?.[cmdName];
+      if (!entry) {
+        reply("yaar:app-command-response", requestId, {
+          result: null,
+          error: memberError("command", msg.command)
+        });
+        return;
+      }
+      const cmdParams = msg.params || {};
+      const badParams = paramsError(cmdName, entry, cmdParams);
+      if (badParams) {
+        reply("yaar:app-command-response", requestId, { result: null, error: badParams });
+        return;
+      }
+      const asResult = (data) => data === undefined ? null : data;
+      settle("yaar:app-command-response", requestId, "result", () => {
+        return entry.handler(cmdParams, { replayed: !!msg.replayed });
+      }, asResult);
+      return;
+    }
+    if (msg.type === "yaar:app-describe-request") {
+      const table = msg.target === "state" ? registration?.state : registration?.commands;
+      let describeKey = msg.key;
+      if (msg.target === "commands" && aliasMap[describeKey])
+        describeKey = aliasMap[describeKey];
+      if (!table || !table[describeKey]) {
+        reply("yaar:app-describe-response", requestId, {
+          doc: null,
+          error: memberError(msg.target === "state" ? "state" : "command", msg.key)
+        });
+        return;
+      }
+      const entry = table[describeKey];
+      const { describe } = entry;
+      if (typeof describe !== "function") {
+        reply("yaar:app-describe-response", requestId, { doc: null });
+        return;
+      }
+      settle("yaar:app-describe-response", requestId, "doc", () => describe.call(entry), (v) => v == null ? null : String(v));
+      return;
+    }
+  }
+
+  // src/iframe-scripts/app-protocol.entry.ts
+  install();
+})();
+`;
+
 export const IFRAME_CONTEXTMENU_SCRIPT = `
 (() => {
   // src/dom/editable.ts
@@ -817,6 +2303,183 @@ export const IFRAME_CONTEXTMENU_SCRIPT = `
 })();
 `;
 
+export const IFRAME_NOTIFICATIONS_SDK_SCRIPT = `
+(() => {
+  // src/iframe-scripts/install-once.ts
+  function installOnce(flag) {
+    const flags = window;
+    if (flags[flag])
+      return false;
+    flags[flag] = true;
+    return true;
+  }
+
+  // src/iframe-scripts/prelude.ts
+  function yaarNamespace() {
+    window.yaar = window.yaar || {};
+    return window.yaar;
+  }
+
+  // src/iframe-scripts/notifications-sdk.ts
+  function install() {
+    if (!installOnce("__yaarNotificationsInstalled"))
+      return;
+    const yaar = yaarNamespace();
+    let items = [];
+    let callbacks = [];
+    function notify() {
+      for (let i = 0;i < callbacks.length; i++) {
+        try {
+          callbacks[i](items);
+        } catch {}
+      }
+    }
+    window.addEventListener("message", (e) => {
+      if (!e.data || e.data.type !== "yaar:notifications-update")
+        return;
+      items = Array.isArray(e.data.items) ? e.data.items : [];
+      notify();
+    });
+    yaar.notifications = {
+      list: () => items,
+      count: () => items.length,
+      onChange: (cb) => {
+        callbacks.push(cb);
+        try {
+          cb(items);
+        } catch {}
+        return () => {
+          callbacks = callbacks.filter((fn) => fn !== cb);
+        };
+      }
+    };
+  }
+
+  // src/iframe-scripts/notifications-sdk.entry.ts
+  install();
+})();
+`;
+
+export const IFRAME_DEVICE_SDK_SCRIPT = `
+(() => {
+  // src/iframe-scripts/install-once.ts
+  function installOnce(flag) {
+    const flags = window;
+    if (flags[flag])
+      return false;
+    flags[flag] = true;
+    return true;
+  }
+
+  // src/iframe-scripts/prelude.ts
+  function yaarNamespace() {
+    window.yaar = window.yaar || {};
+    return window.yaar;
+  }
+
+  // src/iframe-scripts/device-sdk.ts
+  function localOrientation() {
+    try {
+      const type = screen.orientation && screen.orientation.type;
+      if (type)
+        return type.indexOf("landscape") === 0 ? "landscape" : "portrait";
+    } catch {}
+    return window.innerWidth > window.innerHeight ? "landscape" : "portrait";
+  }
+  function pageVisible() {
+    return document.visibilityState !== "hidden";
+  }
+  function install() {
+    if (!installOnce("__yaarDeviceInstalled"))
+      return;
+    const yaar = yaarNamespace();
+    let shown = true;
+    let state = {
+      formFactor: "desktop",
+      orientation: localOrientation(),
+      fullscreen: false,
+      visible: pageVisible(),
+      host: null
+    };
+    let callbacks = [];
+    function mirror() {
+      const root = document.documentElement;
+      if (!root)
+        return;
+      root.setAttribute("data-form-factor", state.formFactor);
+      root.setAttribute("data-orientation", state.orientation);
+      if (state.fullscreen)
+        root.setAttribute("data-fullscreen", "");
+      else
+        root.removeAttribute("data-fullscreen");
+    }
+    function snapshot() {
+      return { ...state };
+    }
+    function commit(next) {
+      if (next.formFactor === state.formFactor && next.orientation === state.orientation && next.fullscreen === state.fullscreen && next.visible === state.visible && JSON.stringify(next.host) === JSON.stringify(state.host))
+        return;
+      state = next;
+      mirror();
+      for (let i = 0;i < callbacks.length; i++) {
+        try {
+          callbacks[i](snapshot());
+        } catch {}
+      }
+    }
+    mirror();
+    document.addEventListener("visibilitychange", () => {
+      const next = snapshot();
+      next.visible = shown && pageVisible();
+      commit(next);
+    });
+    window.addEventListener("message", (e) => {
+      const d = e.data;
+      if (!d || d.type !== "yaar:device-update")
+        return;
+      const formFactor = d.formFactor === "mobile" ? "mobile" : "desktop";
+      const orientation = d.orientation === "landscape" ? "landscape" : "portrait";
+      const fullscreen = d.fullscreen === true;
+      shown = d.visible !== false;
+      const host = d.host && typeof d.host.platform === "string" && Array.isArray(d.host.caps) ? {
+        platform: d.host.platform,
+        caps: d.host.caps.filter((c) => typeof c === "string")
+      } : null;
+      commit({
+        formFactor,
+        orientation,
+        fullscreen,
+        visible: shown && pageVisible(),
+        host
+      });
+    });
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: "yaar:device-request" }, "*");
+    }
+    yaar.device = {
+      get: snapshot,
+      setFullscreen: (on) => {
+        if (!window.parent || window.parent === window)
+          return;
+        window.parent.postMessage({ type: "yaar:device-set-fullscreen", on: on === true }, "*");
+      },
+      onChange: (cb) => {
+        callbacks.push(cb);
+        try {
+          cb(snapshot());
+        } catch {}
+        return () => {
+          callbacks = callbacks.filter((fn) => fn !== cb);
+        };
+      }
+    };
+  }
+
+  // src/iframe-scripts/device-sdk.entry.ts
+  install();
+})();
+`;
+
 export const IFRAME_TEXT_SELECTION_SCRIPT = `
 (() => {
   // src/dom/text-range.ts
@@ -1153,6 +2816,308 @@ export const IFRAME_TEXT_SELECTION_SCRIPT = `
   }
 
   // src/iframe-scripts/text-selection.entry.ts
+  install();
+})();
+`;
+
+export const IFRAME_WINDOWS_SDK_SCRIPT = `
+(() => {
+  // src/iframe-scripts/install-once.ts
+  function installOnce(flag) {
+    const flags = window;
+    if (flags[flag])
+      return false;
+    flags[flag] = true;
+    return true;
+  }
+
+  // src/iframe-scripts/prelude.ts
+  function yaarNamespace() {
+    window.yaar = window.yaar || {};
+    return window.yaar;
+  }
+
+  // src/iframe-scripts/windows-sdk.ts
+  function install() {
+    if (!installOnce("__yaarWindowsInstalled"))
+      return;
+    const yaar = yaarNamespace();
+    function postOpenUrl(url, title) {
+      window.parent.postMessage({
+        type: "yaar:open-url",
+        url,
+        title: title || ""
+      }, "*");
+    }
+    function linkConfig() {
+      const c = window.__yaar_links__;
+      return c && typeof c === "object" ? c : null;
+    }
+    let linkHandler = null;
+    function linkBase() {
+      const c = linkConfig();
+      if (c && typeof c.base === "string" && c.base)
+        return c.base;
+      return typeof document !== "undefined" && document.baseURI || undefined;
+    }
+    function trim(s) {
+      return String(s === undefined || s === null ? "" : s).replace(/^\\s+|\\s+$/g, "");
+    }
+    function resolveLink(raw) {
+      const href = trim(raw);
+      if (!href || href.charAt(0) === "#")
+        return null;
+      let u;
+      try {
+        u = new URL(href, linkBase());
+      } catch {
+        return null;
+      }
+      if (u.protocol !== "http:" && u.protocol !== "https:")
+        return null;
+      return u.href;
+    }
+    function routeLink(url, anchor) {
+      if (!linkHandler)
+        return url;
+      let out;
+      try {
+        out = linkHandler(url, anchor || null);
+      } catch (e) {
+        console.error("[yaar] links.onOpen threw; opening the link unchanged", e);
+        return url;
+      }
+      if (out === false)
+        return null;
+      if (typeof out === "string")
+        return resolveLink(out);
+      return url;
+    }
+    yaar.windows = {
+      read: (windowId) => {
+        return window.yaar.read("yaar://windows/" + windowId).then((data) => {
+          if (typeof data === "string") {
+            try {
+              return JSON.parse(data);
+            } catch {
+              return { id: windowId, content: data };
+            }
+          }
+          return data || { id: windowId, content: "" };
+        });
+      },
+      list: () => {
+        return window.yaar.list("yaar://windows").then((data) => {
+          if (Array.isArray(data))
+            return data;
+          if (typeof data === "string") {
+            try {
+              return JSON.parse(data);
+            } catch {
+              return [];
+            }
+          }
+          return [];
+        });
+      },
+      openUrl: (url, opts) => {
+        if (typeof url !== "string" || !url)
+          return;
+        const resolved = resolveLink(url);
+        if (!resolved)
+          return;
+        postOpenUrl(resolved, opts && typeof opts.title === "string" ? opts.title : "");
+      }
+    };
+    yaar.links = {
+      open: (url, opts) => {
+        window.yaar.windows.openUrl(url, opts);
+      },
+      onOpen: (fn) => {
+        linkHandler = typeof fn === "function" ? fn : null;
+      },
+      resolve: resolveLink
+    };
+    const nativeOpen = typeof window.open === "function" ? window.open : null;
+    function nativePopup(url, target, features) {
+      return nativeOpen ? nativeOpen.call(window, url, target, features) : null;
+    }
+    function openedWindowStub(href) {
+      const noop = () => {};
+      return {
+        closed: false,
+        close: noop,
+        focus: noop,
+        blur: noop,
+        postMessage: noop,
+        opener: null,
+        location: { href, assign: noop, replace: noop, toString: () => href }
+      };
+    }
+    window.open = (url, target, features) => {
+      if (window.__yaarAllowPopups)
+        return nativePopup(url, target, features);
+      const raw = url === undefined || url === null ? "" : String(url);
+      if (!raw)
+        return nativePopup(url, target, features);
+      const resolved = resolveLink(raw);
+      if (!resolved)
+        return nativePopup(url, target, features);
+      const routed = routeLink(resolved, null);
+      if (routed)
+        postOpenUrl(routed, "");
+      return openedWindowStub(routed || resolved);
+    };
+    function guardArmed() {
+      if (window.__yaarAllowFrameNavigation)
+        return false;
+      return !!(linkConfig() || window.__yaarAppRegistered);
+    }
+    function framedTarget(name) {
+      if (typeof document === "undefined" || !document.querySelector)
+        return false;
+      try {
+        return !!document.querySelector('iframe[name="' + name + '"], frame[name="' + name + '"]');
+      } catch {
+        return false;
+      }
+    }
+    function selfRelative(href) {
+      try {
+        return new URL(href, typeof document !== "undefined" && document.baseURI || undefined).href;
+      } catch {
+        return null;
+      }
+    }
+    function onLinkActivation(e) {
+      if (!guardArmed())
+        return;
+      if (e.defaultPrevented)
+        return;
+      if (e.button !== 0 && e.button !== 1)
+        return;
+      if (e.altKey)
+        return;
+      let a = null;
+      const node = e.target;
+      if (node && node.closest) {
+        try {
+          a = node.closest("a[href]");
+        } catch {
+          a = null;
+        }
+      }
+      if (!a)
+        return;
+      if (a.hasAttribute("download"))
+        return;
+      const target = a.getAttribute("target");
+      if (target && target.charAt(0) !== "_" && framedTarget(target))
+        return;
+      const href = trim(a.getAttribute("href"));
+      if (!href || href.charAt(0) === "#")
+        return;
+      const here = String(location.href).split("#")[0];
+      const self = selfRelative(href);
+      if (self && self.split("#")[0] === here)
+        return;
+      const url = resolveLink(href);
+      if (!url)
+        return;
+      e.preventDefault();
+      const routed = routeLink(url, a);
+      if (!routed)
+        return;
+      postOpenUrl(routed, trim(a.textContent).slice(0, 80));
+    }
+    if (typeof document !== "undefined" && document.addEventListener) {
+      document.addEventListener("click", onLinkActivation);
+      document.addEventListener("auxclick", onLinkActivation);
+    }
+  }
+
+  // src/iframe-scripts/windows-sdk.entry.ts
+  install();
+})();
+`;
+
+export const IFRAME_CONSOLE_CAPTURE_SCRIPT = `
+(() => {
+  // src/iframe-scripts/install-once.ts
+  function installOnce(flag) {
+    const flags = window;
+    if (flags[flag])
+      return false;
+    flags[flag] = true;
+    return true;
+  }
+
+  // src/iframe-scripts/console-capture.ts
+  var MAX_ENTRIES = 200;
+  var MAX_ARG_LEN = 1000;
+  function serialize(arg) {
+    if (arg === null)
+      return "null";
+    if (arg === undefined)
+      return "undefined";
+    if (typeof arg === "string")
+      return arg.length > MAX_ARG_LEN ? arg.slice(0, MAX_ARG_LEN) + "..." : arg;
+    if (arg instanceof Error)
+      return arg.stack || arg.message || String(arg);
+    try {
+      const s = JSON.stringify(arg);
+      return s && s.length > MAX_ARG_LEN ? s.slice(0, MAX_ARG_LEN) + "..." : s;
+    } catch {
+      return String(arg);
+    }
+  }
+  function install() {
+    if (!installOnce("__yaarConsoleInstalled"))
+      return;
+    window.__YAAR_CONSOLE = [];
+    const origConsole = {
+      log: console.log.bind(console),
+      warn: console.warn.bind(console),
+      error: console.error.bind(console),
+      info: console.info.bind(console)
+    };
+    function record(level, args) {
+      const entry = { level, args: args.map(serialize), timestamp: Date.now() };
+      const entries = window.__YAAR_CONSOLE;
+      entries.push(entry);
+      if (entries.length > MAX_ENTRIES)
+        entries.shift();
+      try {
+        window.parent.postMessage({ type: "yaar:console", level, args: entry.args, timestamp: entry.timestamp }, "*");
+      } catch {}
+    }
+    function intercept(level) {
+      console[level] = (...args) => {
+        origConsole[level](...args);
+        record(level, args);
+      };
+    }
+    intercept("log");
+    intercept("warn");
+    intercept("error");
+    intercept("info");
+    window.addEventListener("error", (ev) => {
+      const target = ev.target;
+      if (target && target !== window && "tagName" in target && target.tagName) {
+        const src = target.src || target.href || "";
+        record("error", [
+          "[resource] failed to load <" + String(target.tagName).toLowerCase() + ">: " + src
+        ]);
+        return;
+      }
+      record("error", [ev.error || ev.message || "Uncaught error"]);
+    }, true);
+    window.addEventListener("unhandledrejection", (ev) => {
+      record("error", ["Unhandled promise rejection:", ev.reason]);
+    });
+  }
+
+  // src/iframe-scripts/console-capture.entry.ts
   install();
 })();
 `;

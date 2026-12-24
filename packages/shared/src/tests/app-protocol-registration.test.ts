@@ -16,11 +16,11 @@
  * message naming the replacement, which is tested here too — an app reaching for
  * it must not get a bare "not a function".
  *
- * The script is ES5 injected into an iframe, so it's exercised the way the
+ * The script is a string injected into an iframe, so it's exercised the way the
  * browser runs it — evaluated with a stub `window` — rather than pattern-matched.
  */
 import { describe, it, expect } from 'bun:test';
-import { IFRAME_APP_PROTOCOL_SCRIPT } from '../iframe-scripts/app-protocol.js';
+import { IFRAME_APP_PROTOCOL_SCRIPT } from '../injected-scripts.js';
 
 interface Posted {
   type: string;

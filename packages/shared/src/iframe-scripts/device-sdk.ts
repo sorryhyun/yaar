@@ -1,5 +1,5 @@
 /**
- * Inline JS device SDK for iframe apps.
+ * Device SDK for iframe apps.
  *
  * Provides `window.yaar.device` — the desktop's form factor (`mobile` is the phone shell,
  * where the app's window is a full-screen card), how the device is held, and whether this
@@ -28,37 +28,50 @@
  * `data-fullscreen`, so app CSS can branch on it without script.
  */
 import { APP_MSG } from '../app-protocol.js';
-import { installGuard, YAAR_NAMESPACE } from './prelude.js';
-export const IFRAME_DEVICE_SDK_SCRIPT = `
-(function() {
-  ${installGuard('__yaarDeviceInstalled')}
-  ${YAAR_NAMESPACE}
+import { installOnce } from './install-once.js';
+import { yaarNamespace } from './prelude.js';
 
-  function localOrientation() {
-    try {
-      var type = screen.orientation && screen.orientation.type;
-      if (type) return type.indexOf('landscape') === 0 ? 'landscape' : 'portrait';
-    } catch(e) {}
-    return window.innerWidth > window.innerHeight ? 'landscape' : 'portrait';
-  }
+interface DeviceState {
+  formFactor: 'mobile' | 'desktop';
+  orientation: 'landscape' | 'portrait';
+  fullscreen: boolean;
+  visible: boolean;
+  host: { platform: string; caps: string[] } | null;
+}
 
-  function pageVisible() {
-    return document.visibilityState !== 'hidden';
+type Callback = (state: DeviceState) => void;
+
+function localOrientation(): DeviceState['orientation'] {
+  try {
+    const type = screen.orientation && screen.orientation.type;
+    if (type) return type.indexOf('landscape') === 0 ? 'landscape' : 'portrait';
+  } catch {
+    // Judged by shape below.
   }
+  return window.innerWidth > window.innerHeight ? 'landscape' : 'portrait';
+}
+
+function pageVisible(): boolean {
+  return document.visibilityState !== 'hidden';
+}
+
+export function install(): void {
+  if (!installOnce('__yaarDeviceInstalled')) return;
+  const yaar = yaarNamespace();
 
   // The desktop's half of "visible"; true until it says otherwise, and forever outside YAAR.
-  var shown = true;
-  var state = {
+  let shown = true;
+  let state: DeviceState = {
     formFactor: 'desktop',
     orientation: localOrientation(),
     fullscreen: false,
     visible: pageVisible(),
-    host: null
+    host: null,
   };
-  var callbacks = [];
+  let callbacks: Callback[] = [];
 
   function mirror() {
-    var root = document.documentElement;
+    const root = document.documentElement;
     if (!root) return;
     root.setAttribute('data-form-factor', state.formFactor);
     root.setAttribute('data-orientation', state.orientation);
@@ -66,76 +79,82 @@ export const IFRAME_DEVICE_SDK_SCRIPT = `
     else root.removeAttribute('data-fullscreen');
   }
 
-  function snapshot() {
-    return {
-      formFactor: state.formFactor,
-      orientation: state.orientation,
-      fullscreen: state.fullscreen,
-      visible: state.visible,
-      host: state.host
-    };
+  function snapshot(): DeviceState {
+    return { ...state };
   }
 
-  function commit(next) {
+  function commit(next: DeviceState): void {
     if (
       next.formFactor === state.formFactor &&
       next.orientation === state.orientation &&
       next.fullscreen === state.fullscreen &&
       next.visible === state.visible &&
       JSON.stringify(next.host) === JSON.stringify(state.host)
-    ) return;
+    )
+      return;
     state = next;
     mirror();
-    for (var i = 0; i < callbacks.length; i++) {
-      try { callbacks[i](snapshot()); } catch(err) {}
+    for (let i = 0; i < callbacks.length; i++) {
+      try {
+        callbacks[i](snapshot());
+      } catch {
+        // one listener's bug is not the next one's
+      }
     }
   }
 
   mirror();
 
-  document.addEventListener('visibilitychange', function() {
-    var next = snapshot();
+  document.addEventListener('visibilitychange', () => {
+    const next = snapshot();
     next.visible = shown && pageVisible();
     commit(next);
   });
 
-  window.addEventListener('message', function(e) {
-    var d = e.data;
-    if (!d || d.type !== '${APP_MSG.deviceUpdate}') return;
-    var formFactor = d.formFactor === 'mobile' ? 'mobile' : 'desktop';
-    var orientation = d.orientation === 'landscape' ? 'landscape' : 'portrait';
-    var fullscreen = d.fullscreen === true;
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || d.type !== APP_MSG.deviceUpdate) return;
+    const formFactor = d.formFactor === 'mobile' ? 'mobile' : 'desktop';
+    const orientation = d.orientation === 'landscape' ? 'landscape' : 'portrait';
+    const fullscreen = d.fullscreen === true;
     // Absent means shown: a desktop older than the field never hid anything it could report.
     shown = d.visible !== false;
-    var host = d.host && typeof d.host.platform === 'string' && Array.isArray(d.host.caps)
-      ? { platform: d.host.platform, caps: d.host.caps.filter(function(c) { return typeof c === 'string'; }) }
-      : null;
+    const host =
+      d.host && typeof d.host.platform === 'string' && Array.isArray(d.host.caps)
+        ? {
+            platform: d.host.platform,
+            caps: d.host.caps.filter((c: unknown) => typeof c === 'string'),
+          }
+        : null;
     commit({
       formFactor: formFactor,
       orientation: orientation,
       fullscreen: fullscreen,
       visible: shown && pageVisible(),
-      host: host
+      host: host,
     });
   });
 
   if (window.parent && window.parent !== window) {
-    window.parent.postMessage({ type: '${APP_MSG.deviceRequest}' }, '*');
+    window.parent.postMessage({ type: APP_MSG.deviceRequest }, '*');
   }
 
-  window.yaar.device = {
+  yaar.device = {
     get: snapshot,
-    setFullscreen: function(on) {
+    setFullscreen: (on: boolean) => {
       if (!window.parent || window.parent === window) return;
-      window.parent.postMessage({ type: '${APP_MSG.deviceSetFullscreen}', on: on === true }, '*');
+      window.parent.postMessage({ type: APP_MSG.deviceSetFullscreen, on: on === true }, '*');
     },
-    onChange: function(cb) {
+    onChange: (cb: Callback) => {
       callbacks.push(cb);
-      try { cb(snapshot()); } catch(e) {}
-      return function() {
-        callbacks = callbacks.filter(function(fn) { return fn !== cb; });
+      try {
+        cb(snapshot());
+      } catch {
+        // still subscribed
+      }
+      return () => {
+        callbacks = callbacks.filter((fn) => fn !== cb);
       };
-    }
+    },
   };
-})();
-`;
+}

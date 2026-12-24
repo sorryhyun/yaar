@@ -634,7 +634,7 @@ yaar://apps/self/storage/data.json  →  yaar://apps/{actual-appId}/storage/data
 
 ### Iframe SDK
 
-Apps should use `@bundled/yaar` imports (the underlying globals are injected by `IFRAME_VERB_SDK_SCRIPT` from `packages/shared/src/iframe-scripts/verb-sdk.ts`, re-exported via `packages/shared/src/iframe-scripts/index.ts` and `packages/shared/src/index.ts`):
+Apps should use `@bundled/yaar` imports (the underlying globals are injected by `IFRAME_VERB_SDK_SCRIPT` from `packages/shared/src/iframe-scripts/verb-sdk.ts`, re-exported via `packages/shared/src/injected-scripts.ts` and `packages/shared/src/index.ts`):
 
 | `@bundled/yaar` import | Endpoint |
 |-------------------------|----------|

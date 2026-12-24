@@ -30,7 +30,7 @@ export * from './agent-kind.js';
 // Neither module below imports Zod (directly or transitively) — confirmed before switching
 // these from hand-maintained named lists to `export *`, so this stays Zod-free like the rest
 // of the barrel.
-export * from './iframe-scripts/index.js';
+export * from './injected-scripts.js';
 export * from './yaar-uri.js';
 // Wire contracts of `yaar://system/fonts` and `POST /api/browser` — plain interfaces, no Zod.
 export * from './fonts.js';

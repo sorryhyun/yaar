@@ -4,25 +4,11 @@
  *
  * Kept here, apart from `compile.ts`, because the build manifest hashes the same bytes
  * (`computeSdkHash`): an app whose dist/ carries an older SDK is stale even though its
- * own src/ never changed. One list, read by both, so the hash cannot miss a script the
- * compiler injects.
+ * own src/ never changed. The list of scripts itself is `@yaar/shared`'s, which the
+ * desktop injects from too.
  */
 
-import {
-  IFRAME_IME_GUARD_SCRIPT,
-  IFRAME_AUTOFILL_GUARD_SCRIPT,
-  IFRAME_CAPTURE_HELPER_SCRIPT,
-  IFRAME_STORAGE_SDK_SCRIPT,
-  IFRAME_VERB_SDK_SCRIPT,
-  IFRAME_FETCH_PROXY_SCRIPT,
-  IFRAME_APP_PROTOCOL_SCRIPT,
-  IFRAME_CONTEXTMENU_SCRIPT,
-  IFRAME_NOTIFICATIONS_SDK_SCRIPT,
-  IFRAME_DEVICE_SDK_SCRIPT,
-  IFRAME_TEXT_SELECTION_SCRIPT,
-  IFRAME_WINDOWS_SDK_SCRIPT,
-  IFRAME_CONSOLE_CAPTURE_SCRIPT,
-} from '@yaar/shared';
+import { IFRAME_BAKED_SCRIPTS } from '@yaar/shared';
 import { YAAR_DESIGN_TOKENS_CSS } from './design-tokens.js';
 
 /**
@@ -33,28 +19,7 @@ let minifiedSdkScripts: string | null = null;
 let sdkHash: string | null = null;
 
 export function getRawSdkScripts(): string {
-  return [
-    // First — the guard must be listening before any app code registers handlers
-    IFRAME_IME_GUARD_SCRIPT,
-    IFRAME_AUTOFILL_GUARD_SCRIPT,
-    IFRAME_CAPTURE_HELPER_SCRIPT,
-    IFRAME_STORAGE_SDK_SCRIPT,
-    IFRAME_VERB_SDK_SCRIPT,
-    IFRAME_FETCH_PROXY_SCRIPT,
-    IFRAME_APP_PROTOCOL_SCRIPT,
-    // Baked in rather than injected, because `IframeRenderer` can only inject into a
-    // **same-origin** frame and an origin-isolated app (`source: 'user'`) is not one.
-    // Without it such an app forwarded none of the shell's reserved shortcuts, so
-    // Shift+Tab fell through to the browser's own focus walk inside the frame — the
-    // CLI panel never opened and focus moved to the next control instead. Idempotent
-    // (`installGuard`), so a bundled app that also gets the injected copy is unharmed.
-    IFRAME_CONTEXTMENU_SCRIPT,
-    IFRAME_NOTIFICATIONS_SDK_SCRIPT,
-    IFRAME_DEVICE_SDK_SCRIPT,
-    IFRAME_TEXT_SELECTION_SCRIPT,
-    IFRAME_WINDOWS_SDK_SCRIPT,
-    IFRAME_CONSOLE_CAPTURE_SCRIPT,
-  ].join('\n');
+  return IFRAME_BAKED_SCRIPTS.map(({ source }) => source).join('\n');
 }
 
 export function getSdkScripts(minify: boolean): string {

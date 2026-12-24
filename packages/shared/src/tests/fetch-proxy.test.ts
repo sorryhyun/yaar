@@ -9,12 +9,12 @@
  * bytes the app was already holding. The reported symptom ("Invalid or missing
  * iframe token") pointed nowhere near the cause, which is why this is pinned.
  *
- * The script is a string of ES5 injected into an iframe, so it is exercised the way
+ * The script is a string injected into an iframe, so it is exercised the way
  * the browser runs it — evaluated with `window`/`location` supplied — rather than
  * pattern-matched.
  */
 import { describe, it, expect } from 'bun:test';
-import { IFRAME_FETCH_PROXY_SCRIPT } from '../iframe-scripts/fetch-proxy.js';
+import { IFRAME_FETCH_PROXY_SCRIPT } from '../injected-scripts.js';
 
 interface Call {
   url: string;
@@ -49,6 +49,7 @@ function installProxy(
   if (opts.top) window.parent = window;
   if (opts.claude) window.claude = { use: async () => null };
   const location = { search: new URL(href).search, origin: new URL(href).origin, href };
+  window.location = location;
 
   // `window` and `location` are parameters, so they shadow Bun's globals inside.
   new Function('window', 'location', IFRAME_FETCH_PROXY_SCRIPT)(window, location);

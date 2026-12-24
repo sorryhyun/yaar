@@ -11,11 +11,11 @@
  * a drop (`yaar:file-drop`) — but only one the app did not handle itself, because an app's
  * own drop zone must keep working as written.
  *
- * Both scripts are ES5 injected into an iframe, so they run here the way the browser runs
+ * Both scripts are strings injected into an iframe, so they run here the way the browser runs
  * them — evaluated over a stub `window` and `document` — rather than pattern-matched.
  */
 import { describe, it, expect } from 'bun:test';
-import { IFRAME_APP_PROTOCOL_SCRIPT } from '../iframe-scripts/app-protocol.js';
+import { IFRAME_APP_PROTOCOL_SCRIPT } from '../injected-scripts.js';
 import { IFRAME_CONTEXTMENU_SCRIPT } from '../injected-scripts.generated.js';
 
 type Listener = (e: unknown) => void;

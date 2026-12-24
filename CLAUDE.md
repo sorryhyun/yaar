@@ -31,6 +31,7 @@ make lint                        # Lint all packages
 make clean                       # Clean generated files
 make mobile-bench                # Phone-shell perf: mock agent, N monitors × M windows (bench/mobile/report.md)
 make screencast-bench            # Live-browser stream: JPEG vs WebCodecs on a recorded scroll (bench/screencast/)
+make iframe-scripts              # Re-bundle the scripts injected into app iframes (after editing shared's iframe-scripts/ or dom/)
 make codex-types                 # Regenerate Codex protocol types (requires codex CLI >= CODEX_MIN_VERSION)
 bun run format                   # Format all files with bun fmt (config: bunfig.toml [fmt])
 bun run format:check             # Check formatting without writing
@@ -124,7 +125,7 @@ yaar/
 @yaar/frontend ──────┐
                       ├──> @yaar/shared (Zod v4 schemas, types)
 @yaar/server ──┬─────┘
-               ├──> @yaar/compiler ──> @yaar/shared, @yaar/lib (shims bundle its browser-safe modules)
+               ├──> @yaar/compiler ──> @yaar/shared, @yaar/lib (shims bundle their browser-safe modules)
                └──> @yaar/lib ──────> @yaar/shared
 ```
 

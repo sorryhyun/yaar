@@ -12,7 +12,7 @@
  * what removes the "popup blocked, address copied instead" branch those apps carry.
  */
 import { describe, it, expect } from 'bun:test';
-import { IFRAME_WINDOWS_SDK_SCRIPT } from '../iframe-scripts/windows-sdk.js';
+import { IFRAME_WINDOWS_SDK_SCRIPT } from '../injected-scripts.js';
 
 interface Posted {
   type: string;

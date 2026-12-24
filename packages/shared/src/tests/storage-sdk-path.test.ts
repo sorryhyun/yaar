@@ -8,12 +8,12 @@
  * `/api/storage/` URL by hand with no token (dead under app-origin isolation), one guessed
  * by reading the shared tree and catching the failure.
  *
- * The script is a string of ES5 injected into an iframe, so it is exercised the way the
+ * The script is a string injected into an iframe, so it is exercised the way the
  * browser runs it — evaluated with `window`/`location`/`fetch` supplied — rather than
  * pattern-matched.
  */
 import { describe, it, expect } from 'bun:test';
-import { IFRAME_STORAGE_SDK_SCRIPT } from '../iframe-scripts/storage-sdk.js';
+import { IFRAME_STORAGE_SDK_SCRIPT } from '../injected-scripts.js';
 
 interface StorageApi {
   save(path: string, data: unknown): Promise<unknown>;

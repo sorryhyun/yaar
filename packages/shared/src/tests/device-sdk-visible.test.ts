@@ -4,12 +4,12 @@
  * Two sources, either of which hides it: the desktop's `visible` (a minimized window, or
  * one on another monitor, stays mounted under `visibility: hidden`, so the frame's own
  * `document.visibilityState` never changes), and the page's own `visibilitychange` (a
- * backgrounded tab or phone). The script is ES5 injected into an iframe, so it is run the
+ * backgrounded tab or phone). The script is a string injected into an iframe, so it is run the
  * way the browser runs it, over stub globals.
  */
 import { describe, it, expect } from 'bun:test';
 import { APP_MSG } from '../app-protocol.js';
-import { IFRAME_DEVICE_SDK_SCRIPT } from '../iframe-scripts/device-sdk.js';
+import { IFRAME_DEVICE_SDK_SCRIPT } from '../injected-scripts.js';
 
 interface DeviceState {
   visible: boolean;

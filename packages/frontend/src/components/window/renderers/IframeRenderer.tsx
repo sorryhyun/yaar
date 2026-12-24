@@ -4,21 +4,7 @@
  * Detects CSP/X-Frame-Options blocking and reports back to the AI.
  */
 import { memo, useEffect, useRef, useState, useCallback, useSyncExternalStore } from 'react';
-import {
-  APP_MSG,
-  IFRAME_IME_GUARD_SCRIPT,
-  IFRAME_AUTOFILL_GUARD_SCRIPT,
-  IFRAME_CAPTURE_HELPER_SCRIPT,
-  IFRAME_STORAGE_SDK_SCRIPT,
-  IFRAME_FETCH_PROXY_SCRIPT,
-  IFRAME_APP_PROTOCOL_SCRIPT,
-  IFRAME_CONTEXTMENU_SCRIPT,
-  IFRAME_NOTIFICATIONS_SDK_SCRIPT,
-  IFRAME_DEVICE_SDK_SCRIPT,
-  IFRAME_TEXT_SELECTION_SCRIPT,
-  IFRAME_WINDOWS_SDK_SCRIPT,
-  IFRAME_VERB_SDK_SCRIPT,
-} from '@yaar/shared';
+import { APP_MSG, IFRAME_INJECTED_SCRIPTS } from '@yaar/shared';
 import { resolveAssetUrl, getRemoteConnection } from '@/lib/api';
 import {
   IFRAME_ORIGIN_DATA_ATTR,
@@ -33,28 +19,6 @@ import { hasInlinePdfViewer, storagePdf } from '@/lib/pdfPages';
 import { useDesktopStore } from '@/store';
 import styles from '@/styles/window/renderers.module.css';
 import { PdfPagesRenderer } from './PdfPagesRenderer';
-
-/**
- * The SDK scripts injected into a same-origin app frame, in the order they must
- * run. All append to `doc.head` (see `injectScriptOnce`) — the two comments
- * inline are ordering constraints, not just documentation.
- */
-const IFRAME_INJECTED_SCRIPTS: [marker: string, source: string][] = [
-  // First — the guard must be listening before any app code registers handlers
-  ['data-yaar-ime-guard', IFRAME_IME_GUARD_SCRIPT],
-  ['data-yaar-autofill-guard', IFRAME_AUTOFILL_GUARD_SCRIPT],
-  ['data-yaar-capture', IFRAME_CAPTURE_HELPER_SCRIPT],
-  // Verb SDK must come before storage/windows SDKs (they depend on it)
-  ['data-yaar-verb', IFRAME_VERB_SDK_SCRIPT],
-  ['data-yaar-storage', IFRAME_STORAGE_SDK_SCRIPT],
-  ['data-yaar-fetch-proxy', IFRAME_FETCH_PROXY_SCRIPT],
-  ['data-yaar-app-protocol', IFRAME_APP_PROTOCOL_SCRIPT],
-  ['data-yaar-contextmenu', IFRAME_CONTEXTMENU_SCRIPT],
-  ['data-yaar-notifications', IFRAME_NOTIFICATIONS_SDK_SCRIPT],
-  ['data-yaar-device', IFRAME_DEVICE_SDK_SCRIPT],
-  ['data-yaar-text-selection', IFRAME_TEXT_SELECTION_SCRIPT],
-  ['data-yaar-windows', IFRAME_WINDOWS_SDK_SCRIPT],
-];
 
 interface IframeRendererProps {
   data: string | { url: string; sandbox?: string };
@@ -613,7 +577,7 @@ function IframeFrame({
             tokenScript.textContent = `window.__YAAR_TOKEN__=${JSON.stringify(iframeToken)};`;
             doc.head.appendChild(tokenScript);
           }
-          for (const [marker, source] of IFRAME_INJECTED_SCRIPTS) {
+          for (const { marker, source } of IFRAME_INJECTED_SCRIPTS) {
             injectScriptOnce(doc, marker, source);
           }
           // Push current notification state to the newly loaded iframe

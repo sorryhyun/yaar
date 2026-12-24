@@ -12,35 +12,14 @@
  * app's work across a refresh, not anywhere another viewer or YAAR can see it.
  */
 
+import { isPublishedArtifact, outsideYaar } from '@yaar/shared/dom';
 import { getAppId } from './app-identity.js';
 
 /**
- * True when the page runs in the claude.ai Artifact viewer (Artifact Publisher's output).
- * The viewer defines `window.claude` before any page script runs; YAAR never does.
- * `downloadBlob` saves through it.
+ * `outsideYaar()` decides where storage goes: to this browser (below) when no desktop hosts
+ * the page. `downloadBlob` saves through the viewer when `isPublishedArtifact()`.
  */
-export function isPublishedArtifact(): boolean {
-  return typeof globalThis.window?.claude?.use === 'function';
-}
-
-/**
- * True when no YAAR desktop hosts this page: the claude.ai viewer, or a top window holding
- * no iframe token (an agent's headless browser running the published HTML). Storage then
- * goes to this browser (below); verb and agent calls have nothing to answer them.
- *
- * Restates `OUTSIDE_YAAR` in shared's iframe-scripts/prelude.ts, which the fetch proxy and
- * `window.yaarApp` use; keep the two the same.
- */
-export function outsideYaar(): boolean {
-  if (isPublishedArtifact()) return true;
-  const w = globalThis.window;
-  if (!w || w.parent !== w || w.__YAAR_TOKEN__) return false;
-  try {
-    return !new URLSearchParams(w.location.search).get('__yaar_token');
-  } catch {
-    return true;
-  }
-}
+export { isPublishedArtifact, outsideYaar };
 
 const DB_NAME = 'yaar-app-storage';
 /** `appStorage`'s files, keyed by app-relative path. */

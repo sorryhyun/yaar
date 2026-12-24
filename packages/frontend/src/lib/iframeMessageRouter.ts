@@ -53,10 +53,8 @@ export type IframeMessageHandler = (ctx: IframeMessageContext) => void;
  *
  * Constrains the `on()` method so typos are caught at compile time. The names
  * come from `APP_MSG` in `@yaar/shared`, which is also what the iframe scripts
- * interpolate — they are template literals, so they do participate in the type
- * system, and the hand-written union that used to sit here had already drifted:
- * it listed `'yaar:contextmenu'`, which no script posts and no handler listens
- * for. That name is gone.
+ * post. The hand-written union that used to sit here had already drifted: it
+ * listed `'yaar:contextmenu'`, which no script posts and no handler listens for.
  *
  * This is deliberately a subset of `APP_MSG`. One-shot request/response types
  * (`yaar:app-*-response`, `yaar:capture-response`) are NOT routed here — they

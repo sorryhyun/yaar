@@ -1,42 +1,52 @@
 /**
- * Inline JS notifications SDK for iframe apps.
+ * Notifications SDK for iframe apps.
  *
  * Provides window.yaar.notifications with list/count/onChange methods
  * so compiled apps can reactively track the parent's notification state.
  * Parent pushes updates via `yaar:notifications-update` postMessages.
  */
 import { APP_MSG } from '../app-protocol.js';
-import { installGuard, YAAR_NAMESPACE } from './prelude.js';
-export const IFRAME_NOTIFICATIONS_SDK_SCRIPT = `
-(function() {
-  ${installGuard('__yaarNotificationsInstalled')}
-  ${YAAR_NAMESPACE}
+import { installOnce } from './install-once.js';
+import { yaarNamespace } from './prelude.js';
 
-  var items = [];
-  var callbacks = [];
+type Callback = (items: unknown[]) => void;
+
+export function install(): void {
+  if (!installOnce('__yaarNotificationsInstalled')) return;
+  const yaar = yaarNamespace();
+
+  let items: unknown[] = [];
+  let callbacks: Callback[] = [];
 
   function notify() {
-    for (var i = 0; i < callbacks.length; i++) {
-      try { callbacks[i](items); } catch(e) {}
+    for (let i = 0; i < callbacks.length; i++) {
+      try {
+        callbacks[i](items);
+      } catch {
+        // one listener's bug is not the next one's
+      }
     }
   }
 
-  window.addEventListener('message', function(e) {
-    if (!e.data || e.data.type !== '${APP_MSG.notificationsUpdate}') return;
+  window.addEventListener('message', (e) => {
+    if (!e.data || e.data.type !== APP_MSG.notificationsUpdate) return;
     items = Array.isArray(e.data.items) ? e.data.items : [];
     notify();
   });
 
-  window.yaar.notifications = {
-    list: function() { return items; },
-    count: function() { return items.length; },
-    onChange: function(cb) {
+  yaar.notifications = {
+    list: () => items,
+    count: () => items.length,
+    onChange: (cb: Callback) => {
       callbacks.push(cb);
-      try { cb(items); } catch(e) {}
-      return function() {
-        callbacks = callbacks.filter(function(fn) { return fn !== cb; });
+      try {
+        cb(items);
+      } catch {
+        // still subscribed
+      }
+      return () => {
+        callbacks = callbacks.filter((fn) => fn !== cb);
       };
-    }
+    },
   };
-})();
-`;
+}

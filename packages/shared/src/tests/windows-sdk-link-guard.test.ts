@@ -22,11 +22,11 @@
  *    two cooperation points: a click the app already handled, and `links.onOpen`.
  *  - `links.onOpen` itself — rewrite, claim, and the throwing handler.
  *
- * The script is ES5 injected into an iframe, so it's exercised the way the browser
+ * The script is a string injected into an iframe, so it's exercised the way the browser
  * runs it — evaluated with stub globals — rather than pattern-matched.
  */
 import { describe, it, expect } from 'bun:test';
-import { IFRAME_WINDOWS_SDK_SCRIPT } from '../iframe-scripts/windows-sdk.js';
+import { IFRAME_WINDOWS_SDK_SCRIPT } from '../injected-scripts.js';
 
 const APP_URL = 'http://localhost:8000/apps/reader/index.html';
 

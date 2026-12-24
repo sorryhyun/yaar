@@ -13,32 +13,32 @@
  * attribute (an app asking for `email` or `one-time-code` meant it), and a password
  * field, where the password manager is the point.
  */
-import { installGuard } from './prelude.js';
-export const IFRAME_AUTOFILL_GUARD_SCRIPT = `
-(function() {
-  ${installGuard('__yaarAutofillGuardInstalled')}
+import { installOnce } from './install-once.js';
+
+function stamp(el: Element): void {
+  if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return;
+  if ((el as HTMLInputElement).type === 'password' || el.hasAttribute('autocomplete')) return;
+  el.setAttribute('autocomplete', 'off');
+}
+
+function sweep(node: Node): void {
+  if (node.nodeType !== 1) return;
+  const el = node as Element;
+  stamp(el);
+  const fields = el.querySelectorAll('input, textarea');
+  for (let i = 0; i < fields.length; i++) stamp(fields[i]);
+}
+
+export function install(): void {
+  if (!installOnce('__yaarAutofillGuardInstalled')) return;
   if (typeof MutationObserver === 'undefined') return;
 
-  function stamp(el) {
-    if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return;
-    if (el.type === 'password' || el.hasAttribute('autocomplete')) return;
-    el.setAttribute('autocomplete', 'off');
-  }
-
-  function sweep(node) {
-    if (node.nodeType !== 1) return;
-    stamp(node);
-    var fields = node.querySelectorAll('input, textarea');
-    for (var i = 0; i < fields.length; i++) stamp(fields[i]);
-  }
-
-  new MutationObserver(function(records) {
-    for (var i = 0; i < records.length; i++) {
-      var added = records[i].addedNodes;
-      for (var j = 0; j < added.length; j++) sweep(added[j]);
+  new MutationObserver((records) => {
+    for (let i = 0; i < records.length; i++) {
+      const added = records[i].addedNodes;
+      for (let j = 0; j < added.length; j++) sweep(added[j]);
     }
   }).observe(document, { childList: true, subtree: true });
 
   if (document.documentElement) sweep(document.documentElement);
-})();
-`;
+}

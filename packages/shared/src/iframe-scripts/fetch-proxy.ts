@@ -1,46 +1,47 @@
 /**
- * Inline JS fetch proxy for iframe apps.
+ * Fetch proxy for iframe apps.
  *
  * Overrides window.fetch so cross-origin requests are routed through
  * POST /api/fetch, which enforces the domain allowlist.
  * Same-origin and relative URLs pass through to the real fetch, and so does everything
  * outside YAAR (a published claude.ai Artifact), where no /api/fetch exists to proxy through.
  */
-import { API_BOOTSTRAP, installGuard, OUTSIDE_YAAR, RESPONSE_FROM_PROXY } from './prelude.js';
+import { outsideYaar } from '../dom/index.js';
+import { installOnce } from './install-once.js';
+import { connectApi, responseFromProxyPayload } from './prelude.js';
 
-export const IFRAME_FETCH_PROXY_SCRIPT = `
-(function() {
-  ${installGuard('__yaarFetchProxyInstalled')}
-  ${API_BOOTSTRAP}
-  ${OUTSIDE_YAAR}
-  ${RESPONSE_FROM_PROXY}
+export function install(): void {
+  if (!installOnce('__yaarFetchProxyInstalled')) return;
+  const api = connectApi();
 
-  var realFetch = window.fetch.bind(window);
+  const realFetch = window.fetch.bind(window);
 
   // Extract sessionId from URL params for domain permission dialogs
-  var sessionId = '';
+  let sessionId = '';
   try {
-    var raw = new URLSearchParams(location.search).get('sessionId') || '';
+    const raw = new URLSearchParams(location.search).get('sessionId') || '';
     if (/^[a-zA-Z0-9_-]+$/.test(raw)) sessionId = raw;
-  } catch(e) {}
+  } catch {
+    // No location to read.
+  }
 
   // Add X-Iframe-Token to same-origin requests for route restriction
-  function addTokenHeader(input, init) {
-    var token = yaarToken();
+  function addTokenHeader(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const token = api.token();
     if (!token) return realFetch(input, init);
-    var newInit = Object.assign({}, init || {});
-    var headers = new Headers(newInit.headers || {});
+    const newInit = Object.assign({}, init || {});
+    const headers = new Headers(newInit.headers || {});
     headers.set('X-Iframe-Token', token);
     newInit.headers = headers;
     return realFetch(input, newInit);
   }
 
-  window.fetch = function(input, init) {
+  const proxiedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     // A published page's host serves its own HTML for /api/fetch, so the proxy could only
     // fail there. The browser's own fetch is all there is: CORS and the host's CSP decide.
     if (outsideYaar()) return realFetch(input, init);
 
-    var url;
+    let url: string;
     if (input instanceof Request) {
       url = input.url;
     } else {
@@ -62,39 +63,45 @@ export const IFRAME_FETCH_PROXY_SCRIPT = `
       return addTokenHeader(input, init);
     }
     try {
-      var parsed = new URL(url, location.origin);
+      const parsed = new URL(url, location.origin);
       // The desktop API origin is trusted infrastructure, not an external site:
       // the verb/storage SDKs address it absolutely when this app is isolated, so
       // pass it through with the token header rather than routing it back through
       // the proxy (which would wrap our own /api/fetch call and never terminate).
-      if (parsed.origin === location.origin || (API_ORIGIN && parsed.origin === API_ORIGIN)) {
+      if (parsed.origin === location.origin || (api.origin && parsed.origin === api.origin)) {
         return addTokenHeader(input, init);
       }
-    } catch(e) {
+    } catch {
       return addTokenHeader(input, init);
     }
 
     // Cross-origin — route through proxy
-    var method = (init && init.method) || (input instanceof Request ? input.method : 'GET');
-    var headers = {};
+    const method = (init && init.method) || (input instanceof Request ? input.method : 'GET');
+    let headers: Record<string, string> = {};
     if (init && init.headers) {
       if (init.headers instanceof Headers) {
-        init.headers.forEach(function(v, k) { headers[k] = v; });
+        init.headers.forEach((v, k) => {
+          headers[k] = v;
+        });
       } else if (Array.isArray(init.headers)) {
-        init.headers.forEach(function(pair) { headers[pair[0]] = pair[1]; });
+        init.headers.forEach((pair) => {
+          headers[pair[0]] = pair[1];
+        });
       } else {
-        headers = Object.assign({}, init.headers);
+        headers = Object.assign({}, init.headers as Record<string, string>);
       }
     } else if (input instanceof Request) {
-      input.headers.forEach(function(v, k) { headers[k] = v; });
+      input.headers.forEach((v, k) => {
+        headers[k] = v;
+      });
     }
 
     // Redirect mode. Only 'manual' is worth forwarding — the server defaults to
     // 'follow', and 'error' has no representation on the proxy path, so it is left
     // to fall back to 'follow' rather than being silently mistranslated.
-    var redirect = (init && init.redirect) || (input instanceof Request ? input.redirect : null);
+    const redirect = (init && init.redirect) || (input instanceof Request ? input.redirect : null);
 
-    var bodyPromise;
+    let bodyPromise: Promise<string | undefined>;
     if (init && init.body != null) {
       if (typeof init.body === 'string') {
         bodyPromise = Promise.resolve(init.body);
@@ -107,29 +114,28 @@ export const IFRAME_FETCH_PROXY_SCRIPT = `
       bodyPromise = Promise.resolve(undefined);
     }
 
-    return bodyPromise.then(function(bodyStr) {
-      var payload = { url: url, method: method, headers: headers };
-      if (bodyStr !== undefined) payload.body = bodyStr;
-      if (sessionId) payload.sessionId = sessionId;
-      if (redirect === 'manual') payload.redirect = 'manual';
+    return bodyPromise
+      .then((bodyStr) => {
+        const payload: Record<string, unknown> = { url: url, method: method, headers: headers };
+        if (bodyStr !== undefined) payload.body = bodyStr;
+        if (sessionId) payload.sessionId = sessionId;
+        if (redirect === 'manual') payload.redirect = 'manual';
 
-      var proxyHeaders = { 'Content-Type': 'application/json' };
-      var token = yaarToken();
-      if (token) proxyHeaders['X-Iframe-Token'] = token;
-
-      return realFetch(API_BASE + '/api/fetch', {
-        method: 'POST',
-        headers: proxyHeaders,
-        body: JSON.stringify(payload)
-      });
-    }).then(function(proxyRes) {
-      if (!proxyRes.ok) {
-        return proxyRes.json().then(function(err) {
-          throw new Error(err.error || 'Fetch proxy error: ' + proxyRes.status);
+        return realFetch(api.base + '/api/fetch', {
+          method: 'POST',
+          headers: api.headers({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(payload),
         });
-      }
-      return proxyRes.json();
-    }).then(responseFromProxyPayload);
+      })
+      .then((proxyRes) => {
+        if (!proxyRes.ok) {
+          return proxyRes.json().then((err) => {
+            throw new Error(err.error || 'Fetch proxy error: ' + proxyRes.status);
+          });
+        }
+        return proxyRes.json();
+      })
+      .then(responseFromProxyPayload);
   };
-})();
-`;
+  window.fetch = proxiedFetch as typeof window.fetch;
+}

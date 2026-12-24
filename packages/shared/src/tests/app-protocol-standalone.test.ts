@@ -7,7 +7,7 @@
  * kept out of a window inside YAAR, where the server-gated bridge is the only door.
  */
 import { describe, it, expect } from 'bun:test';
-import { IFRAME_APP_PROTOCOL_SCRIPT } from '../iframe-scripts/app-protocol.js';
+import { IFRAME_APP_PROTOCOL_SCRIPT } from '../injected-scripts.js';
 
 interface YaarApp {
   manifest(): { appId: string; commands: Record<string, unknown> } | null;

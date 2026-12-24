@@ -319,9 +319,9 @@ export function listReplayRisks<C extends { replay?: unknown }>(
  * These names were declared three times over — as raw strings inside the
  * injected iframe scripts, as TS literal types below, and as a hand-written
  * union in the frontend's `iframeMessageRouter`, whose comment claimed the
- * scripts "can't participate in the type system". They can: the scripts are
- * template literals, so a name reaches them by interpolation. The drift that
- * claim allowed was already visible — `yaar:contextmenu` sat in the frontend
+ * scripts "can't participate in the type system". They import this table like
+ * anything else (`make iframe-scripts` writes the names into the bundles). The
+ * drift that claim allowed was already visible — `yaar:contextmenu` sat in the frontend
  * union and in two doc comments while no script posted it and no handler
  * listened for it.
  *

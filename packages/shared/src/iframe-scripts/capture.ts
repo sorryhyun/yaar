@@ -430,7 +430,7 @@ export function defaultCapture(requestId: string): void {
     try {
       framesMissing = countVisibleFrames(docEl);
     } catch {
-      /* a note, never a failure */
+      // a note, never a failure
     }
 
     const clone = docEl.cloneNode(true) as Element;
@@ -496,7 +496,7 @@ export function defaultCapture(requestId: string): void {
         try {
           scrubForXml(clone);
         } catch {
-          /* the markup may still load as it is */
+          // the markup may still load as it is
         }
 
         let svg: string;

@@ -19,7 +19,7 @@ Shared types between frontend and server.
   - An `eval` request (devtools previews only — the server's gate) first installs a `__debug`
     getter on `window`, serving the registration's `debug` (`defineApp({ debug })`). Lazy on
     purpose: a window that is never evaluated never gets the global.
-  - Outside YAAR — `OUTSIDE_YAAR` in `iframe-scripts/prelude.ts`: a claude.ai Artifact viewer's
+  - Outside YAAR — `outsideYaar()` in `dom/outside-yaar.ts`: a claude.ai Artifact viewer's
     frame (`window.claude`), or a top window holding no iframe token — the script also installs
     `window.yaarApp` (`manifest`, `state`, `command`, `describe`, Promise-returning, same lookups
     and params checks as the bridge), so an agent driving a published page in its own headless
@@ -27,7 +27,7 @@ Shared types between frontend and server.
     manual, which Artifact Publisher embeds as JSON in `<script id="yaar-app-agent-docs">`.
     Never installed inside a YAAR window, where the server-gated bridge stays the only door. The
     fetch proxy uses the same test to fetch directly there, and the `@bundled/yaar` shim
-    restates it (`artifact-storage.ts`) for its storage fallback.
+    imports it (`artifact-storage.ts`) for its storage fallback.
   - `AppManifest.$defs` carries subschemas more than one descriptor shares; every
     `{"$ref": "#/$defs/name"}` inside a `params`/`returns`/state `schema` resolves against it,
     so **the manifest is the schema document**. Filled by the compiler
@@ -47,12 +47,16 @@ Shared types between frontend and server.
 - `fonts.ts` / `browser.ts` - Wire contracts of `yaar://system/fonts` and `POST /api/browser` (plain interfaces, no Zod). The server builds them; the app-facing `@bundled/yaar*` declarations in `compiler/src/bundled-types/index.d.ts` restate them, and `bundled-types-parity.test.ts` proves the restatement identical
 - `host-contract.ts` - `YaarHost`, the `window.yaarHost` a native desktop window (YAAR's own WebView host, `packages/server/src/desktop-window/`) injects into the main frame only, and `YAAR_HOST_BINDING`, the raw webview binding its adapter calls. Types and constants only. No host (Chrome, dev) means every call site keeps its browser path; see the frontend's `lib/host.ts`. Per platform: `docs/installations/mac.md`, `docs/installations/android.md` (the APK speaks the same contract over androidx.webkit's WebMessage channel). App iframes never see the host object: the device handshake (`yaar:device-update`, `iframe-scripts/device-sdk.ts`) carries only `host: { platform, caps } | null`, and an app's `downloadBlob()` posts `APP_MSG.download` (`yaar:download`, bytes transferred, capped at `HOST_DOWNLOAD_MAX_BYTES`) for the shell to save through the host
 - `capture-scale.ts` - `captureScale(w, h)`: image pixels per CSS pixel for a screen capture, aimed at a 1568px long edge (what a vision model resizes to) and clamped to 1–3×. Both capture paths use it — `iframe-scripts/capture.ts` for a window's `__screenshot` and the frontend's `captureMonitorScreenshot` for the whole monitor. The injected script bundles this function
-- `dom/` - the `@yaar/shared/dom` subpath: DOM code the desktop and the injected scripts both run: `inlineFormState`, `scrubForXml`, `editableHoldsText`, when a touch drag is the shell's (`touch-drag.ts`: `dragAxis`, `swipeDirection`, `panBlockFrom`, `freePullsFrom`) and text selection on a phone (`text-range.ts`). Off the barrel, which the server imports and which compiles without the DOM lib; built and typechecked by `tsconfig.dom.json`. Elements are recognised by `nodeType`/`tagName`, never `instanceof` (the callers are in different realms), and nothing but constants runs at module scope
-- `iframe-scripts/` - Inline JS scripts injected into iframes (capture, fetch-proxy, contextmenu, verb-sdk, windows-sdk, storage-sdk, notifications-sdk, device-sdk, text-selection, ime-guard, console-capture, prelude)
+- `dom/` - the `@yaar/shared/dom` subpath: DOM code the desktop and the injected scripts both run: `inlineFormState`, `scrubForXml`, `editableHoldsText`, `outsideYaar`, when a touch drag is the shell's (`touch-drag.ts`: `dragAxis`, `swipeDirection`, `panBlockFrom`, `freePullsFrom`) and text selection on a phone (`text-range.ts`). Off the barrel, which the server imports and which compiles without the DOM lib; built and typechecked by `tsconfig.dom.json`. Elements are recognised by `nodeType`/`tagName`, never `instanceof` (the callers are in different realms), and nothing but constants runs at module scope
+- `iframe-scripts/` - The scripts that run inside app frames (capture, fetch-proxy, contextmenu, verb-sdk, windows-sdk, storage-sdk, notifications-sdk, device-sdk, text-selection, app-protocol, ime-guard, autofill-guard, console-capture), as ordinary modules. They ship as strings: `make iframe-scripts` bundles each to an IIFE in `injected-scripts.generated.ts`, which is checked in because the exe has no sources to bundle at runtime and this package's own build is `tsc`
+  - **After editing anything here or in `dom/`, format, then run `make iframe-scripts` and commit the output.** The generated file records a hash of its inputs and `injected-scripts-sync.test.ts` fails when they have moved on
+  - Each module exports `install()` and does nothing on import, so a test can import it (`@yaar/shared/iframe-scripts/<name>` from another package) or evaluate the shipped string over a stub `window`. `install()` opens with `installOnce(flag)`; module scope runs again on every injection, ahead of that guard
+  - `APP_MSG.x` and `PALETTE_DARK.x` are written in as literals by the generator, or every bundle would carry the whole table. Importing anything else large is a cost paid in every compiled app
+  - `injected-scripts.ts` (exported from the barrel) is the one list: `IFRAME_INJECTED_SCRIPTS`, which the desktop injects, and `IFRAME_BAKED_SCRIPTS`, the same plus `console-capture`, which the compiler bakes into every app
   - `ime-guard.ts` - swallows the composing-IME keydowns (notably Enter) a capture-phase `window` listener sees before any app handler, so a submit-on-Enter app doesn't fire early and double on commit
   - `text-selection.ts` - the phone's own text selection inside an app (#123): on `data-form-factor="mobile"` app content is `user-select: none` (fields excepted), a long-press selects a word as a `::highlight`, and the range is reported to the desktop (`APP_MSG.textSelection`), which draws the handles and menu and answers with `APP_MSG.textSelectionCommand`. Its behaviour is tested from the frontend (`tests/lib/frameTextSelectionScript.test.ts`), since it needs a DOM
   - `console-capture.ts` - overrides `console.log`/`warn`/`error`/`info` to post captured entries to the parent frame, for devtools to read as a preview app's console output
-  - `prelude.ts` - shared source fragments (`API_BOOTSTRAP`, `installGuard`, `OUTSIDE_YAAR`, `RESPONSE_FROM_PROXY`) string-interpolated into the other injected scripts, which have no module system of their own on the iframe side
+  - `prelude.ts` - reaching the backend from a frame: `connectApi()` (API base, live token), `yaarNamespace()`, `responseFromProxyPayload()`, `throwJsonError()`
   - `windows-sdk.ts` owns **everything about a link leaving an app**: `openUrl`, the
     `window.open` override, the click guard that keeps an anchor from navigating the app's own
     document, and the `yaar.links` surface (`open`/`onOpen`/`resolve`) an app configures all

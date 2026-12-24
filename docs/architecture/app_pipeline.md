@@ -125,8 +125,10 @@ An app gets the YAAR SDK in two forms, and they do different jobs:
   bridge, context menu, notifications, device, text selection, windows, and console capture.
   They install `window.yaar` and the plumbing the shell talks to. They are baked into the file
   rather than injected by the shell because the shell can only inject into a same-origin frame,
-  and an origin-isolated app is not one. `packages/compiler/src/sdk-scripts.ts` is the single
-  list that both the build and the staleness hash read.
+  and an origin-isolated app is not one. The one list is
+  `IFRAME_BAKED_SCRIPTS` in `packages/shared/src/injected-scripts.ts`, which the build and the
+  staleness hash both read through `packages/compiler/src/sdk-scripts.ts`; the shell injects from
+  the same list.
 - **`@bundled/yaar`.** An ordinary bundled library (`packages/compiler/src/shims/yaar/`) that app
   code imports: a thin, typed wrapper over the global, with the helpers (`defineApp`,
   `appStorage`, `appDb`, `sanitizeHtml`, …) the fleet kept writing by hand.

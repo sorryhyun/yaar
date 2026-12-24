@@ -9,11 +9,11 @@
  * the same path" — an error that names neither the keys that were wrong nor the ones
  * that were right, and that reads as a bug in the file layer.
  *
- * The script is ES5 injected into an iframe, so it's exercised the way the browser runs
+ * The script is a string injected into an iframe, so it's exercised the way the browser runs
  * it — evaluated with a stub `window` — rather than pattern-matched.
  */
 import { describe, it, expect } from 'bun:test';
-import { IFRAME_APP_PROTOCOL_SCRIPT } from '../iframe-scripts/app-protocol.js';
+import { IFRAME_APP_PROTOCOL_SCRIPT } from '../injected-scripts.js';
 
 interface Posted {
   type: string;

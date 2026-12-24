@@ -11,7 +11,7 @@
  */
 import { describe, it, expect } from 'bun:test';
 import { APP_MSG } from '../app-protocol.js';
-import { IFRAME_APP_PROTOCOL_SCRIPT } from '../iframe-scripts/app-protocol.js';
+import { IFRAME_APP_PROTOCOL_SCRIPT } from '../injected-scripts.js';
 
 interface Posted {
   type: string;
