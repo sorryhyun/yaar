@@ -580,7 +580,6 @@ export class ClientEventController {
       success: event.success,
       error: event.error,
       url: event.url,
-      locked: event.locked,
       imageData: event.imageData,
       captureFailure: event.captureFailure,
       captureDegraded: event.captureDegraded,

@@ -105,12 +105,8 @@ export type DesktopStore = WindowsSlice &
       agents: ActiveAgentSnapshot[],
       sharedWindows?: string[],
     ) => void;
-    /**
-     * Clear context, keep the screen. With a `monitorId` only that monitor's state goes;
-     * without one it is the session-wide clear. See `resetDesktop` in `desktop.ts`.
-     */
-    resetDesktop: (monitorId?: string) => void;
-    clearDesktop: () => void;
+    /** Clear one monitor's context, keep the screen. See `resetDesktop` in `desktop.ts`. */
+    resetDesktop: (monitorId: string) => void;
   };
 
 // ============ Slice Creator Type ============

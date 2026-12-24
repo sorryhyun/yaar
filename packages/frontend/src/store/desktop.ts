@@ -397,13 +397,13 @@ export const useDesktopStore = create<DesktopStore>()(
     /**
      * Forget the conversation, keep the desktop.
      *
-     * With a `monitorId` this is **scoped**: only state that carries that monitor's
-     * identity is cleared, because the reset was issued from that desktop and means that
-     * desktop. Resetting while looking at monitor 2 used to wipe monitor 1's transcript,
-     * its spinners, and every monitor's queued outbound work — a session-wide clear
-     * dressed up as a per-desktop button.
+     * Scoped to one monitor: only state that carries that monitor's identity is cleared,
+     * because the reset was issued from that desktop and means that desktop. Resetting
+     * while looking at monitor 2 used to wipe monitor 1's transcript, its spinners, and
+     * every monitor's queued outbound work — a session-wide clear dressed up as a
+     * per-desktop button.
      *
-     * Two rules make the scoped branch safe:
+     * Two rules make that safe:
      *
      *  - **Attribute, then clear.** A field is only cleared when its own monitor can be
      *    established — from a scoped window key, a `monitorId` the model carries, or the
@@ -416,138 +416,75 @@ export const useDesktopStore = create<DesktopStore>()(
      *    silently: an app protocol response never answered, an interaction the agent
      *    never hears about.
      *
-     * Without a `monitorId` it is the original session-wide clear, unchanged.
-     *
-     * Both branches preserve windows, zOrder, focusedWindowId, monitors, shortcuts and
-     * appBadges — a reset clears context, not the screen.
+     * Windows, zOrder, focusedWindowId, monitors, shortcuts and appBadges are preserved —
+     * a reset clears context, not the screen.
      */
-    resetDesktop: (monitorId?: string) => {
+    resetDesktop: (monitorId: string) => {
       const [set, get] = a;
 
-      if (monitorId) {
-        // Read the agent→monitor evidence before anything is cleared: the CLI history is
-        // half of that evidence and is about to be emptied for this monitor.
-        const agentMonitors = mapAgentsToMonitors(get());
+      // Read the agent→monitor evidence before anything is cleared: the CLI history is
+      // half of that evidence and is about to be emptied for this monitor.
+      const agentMonitors = mapAgentsToMonitors(get());
 
-        // The cli slice already owns "clear one monitor's transcript", with exactly these
-        // semantics. A second implementation here is a second thing to keep correct.
-        get().clearCliHistory(monitorId);
+      // The cli slice already owns "clear one monitor's transcript", with exactly these
+      // semantics. A second implementation here is a second thing to keep correct.
+      get().clearCliHistory(monitorId);
 
-        set((state) => {
-          const onThisMonitor = (windowId: string) =>
-            monitorOfWindowId(state.windows, windowId) === monitorId;
+      set((state) => {
+        const onThisMonitor = (windowId: string) =>
+          monitorOfWindowId(state.windows, windowId) === monitorId;
 
-          // Surfaces that name their monitor outright.
-          for (const [id, prompt] of Object.entries(state.userPrompts)) {
-            if (prompt.monitorId === monitorId) delete state.userPrompts[id];
+        // Surfaces that name their monitor outright.
+        for (const [id, prompt] of Object.entries(state.userPrompts)) {
+          if (prompt.monitorId === monitorId) delete state.userPrompts[id];
+        }
+        for (const [agentId, entry] of Object.entries(state.cliStreaming)) {
+          if (entry.monitorId === monitorId) delete state.cliStreaming[agentId];
+        }
+
+        // Bound to a window, and a window belongs to exactly one monitor. `windowAgents`
+        // is keyed by agentId, so the window to attribute by is in the value.
+        for (const [agentId, agent] of Object.entries(state.windowAgents)) {
+          if (onThisMonitor(agent.windowId)) delete state.windowAgents[agentId];
+        }
+        for (const windowId of Object.keys(state.queuedActions)) {
+          if (onThisMonitor(windowId)) delete state.queuedActions[windowId];
+        }
+
+        // Agent-keyed: only the agents the map could actually place. An unplaceable
+        // agent keeps its spinner — see the "attribute, then clear" rule above.
+        for (const agentId of Object.keys(state.activeAgents)) {
+          if (agentMonitors.get(agentId) === monitorId) delete state.activeAgents[agentId];
+        }
+        for (const [messageId, status] of Object.entries(state.messageStatuses)) {
+          if (status.agentId && agentMonitors.get(status.agentId) === monitorId) {
+            delete state.messageStatuses[messageId];
           }
-          for (const [agentId, entry] of Object.entries(state.cliStreaming)) {
-            if (entry.monitorId === monitorId) delete state.cliStreaming[agentId];
-          }
+        }
 
-          // Bound to a window, and a window belongs to exactly one monitor. `windowAgents`
-          // is keyed by agentId, so the window to attribute by is in the value.
-          for (const [agentId, agent] of Object.entries(state.windowAgents)) {
-            if (onThisMonitor(agent.windowId)) delete state.windowAgents[agentId];
-          }
-          for (const windowId of Object.keys(state.queuedActions)) {
-            if (onThisMonitor(windowId)) delete state.queuedActions[windowId];
-          }
-
-          // Agent-keyed: only the agents the map could actually place. An unplaceable
-          // agent keeps its spinner — see the "attribute, then clear" rule above.
-          for (const agentId of Object.keys(state.activeAgents)) {
-            if (agentMonitors.get(agentId) === monitorId) delete state.activeAgents[agentId];
-          }
-          for (const [messageId, status] of Object.entries(state.messageStatuses)) {
-            if (status.agentId && agentMonitors.get(status.agentId) === monitorId) {
-              delete state.messageStatuses[messageId];
-            }
-          }
-
-          // Outbound drain queues: drop this monitor's items, keep everything else —
-          // including items with no window to attribute them by.
-          state.pendingFeedback = state.pendingFeedback.filter((f) => !onThisMonitor(f.windowId));
-          state.pendingAppProtocolResponses = state.pendingAppProtocolResponses.filter(
-            (r) => !onThisMonitor(r.windowId),
-          );
-          state.pendingAppInteractions = state.pendingAppInteractions.filter(
-            (i) => !onThisMonitor(i.windowId),
-          );
-          state.pendingAppEvents = state.pendingAppEvents.filter((e) => !onThisMonitor(e.windowId));
-          state.pendingInteractions = state.pendingInteractions.filter((i) => {
-            if (i.monitorId) return i.monitorId !== monitorId;
-            return i.windowId ? !onThisMonitor(i.windowId) : true;
-          });
-
-          // Deliberately untouched when scoped:
-          //  - toasts, dialogs, selectedWindowIds, attachedImages, activityLog —
-          //    transient or session-wide shell UI, with no monitor identity to scope by.
-          //  - notifications — each carries its monitorId now (one per monitor), but a
-          //    context reset is not a dismissal: the server's SurfaceRegistry still holds
-          //    it, and the next snapshot would bring it straight back.
-          //  - pendingGestureMessages — plain strings, unattributable, and each one is an
-          //    unsent user utterance.
+        // Outbound drain queues: drop this monitor's items, keep everything else —
+        // including items with no window to attribute them by.
+        state.pendingFeedback = state.pendingFeedback.filter((f) => !onThisMonitor(f.windowId));
+        state.pendingAppProtocolResponses = state.pendingAppProtocolResponses.filter(
+          (r) => !onThisMonitor(r.windowId),
+        );
+        state.pendingAppInteractions = state.pendingAppInteractions.filter(
+          (i) => !onThisMonitor(i.windowId),
+        );
+        state.pendingAppEvents = state.pendingAppEvents.filter((e) => !onThisMonitor(e.windowId));
+        state.pendingInteractions = state.pendingInteractions.filter((i) => {
+          if (i.monitorId) return i.monitorId !== monitorId;
+          return i.windowId ? !onThisMonitor(i.windowId) : true;
         });
-        return;
-      }
 
-      set((state) => {
-        // Preserve windows, zOrder, focusedWindowId, monitors, shortcuts, appBadges
-        // Only clear agent/context/pending state
-        state.notifications = {};
-        state.toasts = {};
-        state.dialogs = {};
-        state.userPrompts = {};
-        state.activeAgents = {};
-        state.windowAgents = {};
-        state.queuedActions = {};
-        state.pendingInteractions = [];
-        state.pendingGestureMessages = [];
-        state.activityLog = [];
-        state.pendingFeedback = [];
-        state.pendingAppProtocolResponses = [];
-        state.pendingAppInteractions = [];
-        state.pendingAppEvents = [];
-        state.selectedWindowIds = [];
-        state.attachedImages = [];
-        state.cliHistory = {};
-        state.cliStreaming = {};
-        state.messageStatuses = {};
-      });
-    },
-
-    clearDesktop: () => {
-      const [set] = a;
-      set((state) => {
-        state.windows = {};
-        state.zOrder = [];
-        state.focusedWindowId = null;
-        state.notifications = {};
-        state.toasts = {};
-        state.dialogs = {};
-        state.userPrompts = {};
-        state.activeAgents = {};
-        state.windowAgents = {};
-        state.queuedActions = {};
-        state.pendingInteractions = [];
-        state.pendingGestureMessages = [];
-        state.activityLog = [];
-        state.pendingFeedback = [];
-        state.pendingAppProtocolResponses = [];
-        state.pendingAppInteractions = [];
-        state.pendingAppEvents = [];
-        state.selectedWindowIds = [];
-        state.appBadges = {};
-        state.appsVersion = 0;
-        state.shortcuts = [];
-        state.attachedImages = [];
-        state.cliMode = false;
-        state.cliHistory = {};
-        state.cliStreaming = {};
-        state.messageStatuses = {};
-        state.monitors = [{ id: DEFAULT_MONITOR_ID, label: 'Monitor 1', createdAt: Date.now() }];
-        state.activeMonitorId = DEFAULT_MONITOR_ID;
+        // Deliberately untouched:
+        //  - toasts, dialogs, selectedWindowIds, attachedImages, activityLog —
+        //    transient or session-wide shell UI, with no monitor identity to scope by.
+        //  - notifications — each carries its monitorId now (one per monitor), but a
+        //    context reset is not a dismissal: the server's SurfaceRegistry still holds
+        //    it, and the next snapshot would bring it straight back.
+        //  - pendingGestureMessages — plain strings, unattributable, and each one is an
+        //    unsent user utterance.
       });
     },
   })),

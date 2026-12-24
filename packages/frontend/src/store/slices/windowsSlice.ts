@@ -69,31 +69,13 @@ function insertIntoZOrder(
 }
 
 /**
- * Returns true if the window is locked by a different agent (caller should break).
- * Pushes a failure feedback entry when a requestId is present.
- * Default error message names the locking agent; pass a custom message to override.
+ * True when another agent holds this window's lock, and the action must be dropped.
+ *
+ * Silent on purpose: the verbs check the same lock against the server's registry and tell
+ * the agent there, so nothing is waiting for an answer from here.
  */
-function rejectIfLocked(
-  state: Pick<DesktopStore, 'pendingFeedback'>,
-  win: WindowModel | undefined,
-  agentId: string | undefined,
-  reqId: string | undefined,
-  windowId: string,
-  error?: string,
-): boolean {
-  if (!win?.locked || win.lockedBy === agentId) return false;
-  if (reqId) {
-    state.pendingFeedback.push({
-      requestId: reqId,
-      windowId,
-      renderer: 'lock',
-      success: false,
-      error:
-        error ??
-        `Window is locked by agent "${win.lockedBy}". Only the locking agent can modify it.`,
-    });
-  }
-  return true;
+function isLockedByOther(win: WindowModel | undefined, agentId: string | undefined): boolean {
+  return !!win?.locked && win.lockedBy !== agentId;
 }
 
 /**
@@ -195,8 +177,7 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
       const key = resolveKey(action.windowId);
       const win = state.windows[key];
       const actionAgentId = (action as { agentId?: string }).agentId;
-      const reqId = (action as { requestId?: string }).requestId;
-      if (rejectIfLocked(state, win, actionAgentId, reqId, key)) break;
+      if (isLockedByOther(win, actionAgentId)) break;
       notifyIframeClose(key);
       delete state.windows[key];
       delete state.queuedActions[key];
@@ -215,8 +196,7 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
       const key = resolveKey(action.windowId);
       const win = state.windows[key];
       const actionAgentId = (action as { agentId?: string }).agentId;
-      const reqId = (action as { requestId?: string }).requestId;
-      if (rejectIfLocked(state, win, actionAgentId, reqId, key)) break;
+      if (isLockedByOther(win, actionAgentId)) break;
       if (win) win.reloadNonce = (win.reloadNonce ?? 0) + 1;
       break;
     }
@@ -303,8 +283,7 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
       const key = resolveKey(action.windowId);
       const win = state.windows[key];
       const actionAgentId = (action as { agentId?: string }).agentId;
-      const reqId = (action as { requestId?: string }).requestId;
-      if (rejectIfLocked(state, win, actionAgentId, reqId, key)) break;
+      if (isLockedByOther(win, actionAgentId)) break;
       if (win) {
         win.content = { ...action.content };
         markWindowChanged(state, key);
@@ -316,18 +295,7 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
       const key = resolveKey(action.windowId);
       const win = state.windows[key];
       const actionAgentId = (action as { agentId?: string }).agentId;
-      const reqId = (action as { requestId?: string }).requestId;
-      if (
-        rejectIfLocked(
-          state,
-          win,
-          actionAgentId,
-          reqId,
-          key,
-          'Window is currently locked by another agent. Use manage with action "unlock" to release the lock before updating.',
-        )
-      )
-        break;
+      if (isLockedByOther(win, actionAgentId)) break;
       if (win) {
         const content = applyContentUpdate(win.content, action);
         if (!content) {
@@ -340,15 +308,6 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
         }
         win.content = content;
         markWindowChanged(state, key);
-        if (reqId && win.locked) {
-          state.pendingFeedback.push({
-            requestId: reqId,
-            windowId: key,
-            renderer: 'lock',
-            success: true,
-            locked: true,
-          });
-        }
       }
       break;
     }

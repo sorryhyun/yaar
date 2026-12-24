@@ -480,7 +480,7 @@ describe('Desktop Store', () => {
       useDesktopStore.getState().registerWindowAgent('2/w2', 'a2', 'active');
     }
 
-    it('scoped reset clears only the named monitor, and keeps what it cannot attribute', () => {
+    it('clears only the named monitor, and keeps what it cannot attribute', () => {
       seedTwoMonitors();
 
       useDesktopStore.getState().resetDesktop('2');
@@ -511,28 +511,9 @@ describe('Desktop Store', () => {
       expect(state.messageStatuses.m2).toBeUndefined();
       expect(state.messageStatuses.m3).toBeDefined(); // no agent yet — unattributable
 
-      // Neither branch touches the screen.
+      // The screen is not context.
       expect(Object.keys(state.windows).sort()).toEqual(['1/w1', '2/w2']);
       expect(state.toasts.t1).toBeDefined();
-    });
-
-    it('unscoped reset still clears the whole session', () => {
-      seedTwoMonitors();
-
-      useDesktopStore.getState().resetDesktop();
-      const state = useDesktopStore.getState();
-
-      expect(state.cliHistory).toEqual({});
-      expect(state.cliStreaming).toEqual({});
-      expect(state.activeAgents).toEqual({});
-      expect(state.windowAgents).toEqual({});
-      expect(state.queuedActions).toEqual({});
-      expect(state.pendingFeedback).toEqual([]);
-      expect(state.pendingInteractions).toEqual([]);
-      expect(state.pendingGestureMessages).toEqual([]);
-      expect(state.messageStatuses).toEqual({});
-      expect(state.toasts).toEqual({});
-      expect(Object.keys(state.windows).sort()).toEqual(['1/w1', '2/w2']);
     });
   });
 });

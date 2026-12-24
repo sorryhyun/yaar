@@ -62,7 +62,6 @@ export function drainPendingQueues({ send, addCliEntry }: DrainDeps): void {
         success: item.success,
         error: item.error,
         url: item.url,
-        locked: item.locked,
         imageData: item.imageData,
       });
     }

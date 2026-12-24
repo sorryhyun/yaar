@@ -220,8 +220,7 @@ export function interruptAgent(agentId: string): void {
  *
  * Both halves have to be scoped together or they disagree about what was reset: the
  * event tells the server which agent tree to forget, `resetDesktop` clears the matching
- * client state. Omitting `monitorId` keeps the session-wide behavior for callers that
- * have no monitor in hand.
+ * client state.
  *
  * Into the outbox first, for the same reason a user message goes there: `send` returning
  * true means the frame reached *our* end of the socket, and a phone coming back from
@@ -236,7 +235,7 @@ export function interruptAgent(agentId: string): void {
  * ordinarily immediate, but `resetSession` is not, and a reset button that leaves the old
  * transcript on screen while an agent is rebuilt reads as a button that did nothing.
  */
-export function reset(monitorId?: string): void {
+export function reset(monitorId: string): void {
   const messageId = generateMessageId();
   const store = useDesktopStore.getState();
   const event: ClientEvent = { type: ClientEventType.RESET, monitorId, messageId };

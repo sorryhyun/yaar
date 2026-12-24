@@ -133,7 +133,6 @@ export interface RenderingFeedbackEvent {
   success: boolean;
   error?: string;
   url?: string;
-  locked?: boolean;
   imageData?: string;
   /**
    * Why a `renderer: 'capture'` feedback carries no image.

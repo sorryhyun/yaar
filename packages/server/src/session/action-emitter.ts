@@ -78,7 +78,6 @@ export interface RenderingFeedback {
   success: boolean;
   error?: string;
   url?: string;
-  locked?: boolean;
   imageData?: string;
   /** Why a capture produced no image. See RenderingFeedbackEvent.captureFailure. */
   captureFailure?: string;
@@ -391,9 +390,8 @@ class ActionEmitter extends EventEmitter<ActionEmitterChannels> {
    * Emit an OS Action and wait for feedback from the frontend.
    *
    * The outcome distinguishes "the frontend answered" from "the frontend said nothing in
-   * time", because those mean different things to different callers and only the caller
-   * knows which: a lock veto that never arrives means *proceed*, an iframe that never
-   * reports means *do not tell the agent it rendered*.
+   * time", because only the caller knows what silence means: an iframe that never reports
+   * means *do not tell the agent it rendered*.
    */
   emitActionWithFeedback(
     action: OSAction,

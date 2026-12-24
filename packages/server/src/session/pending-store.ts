@@ -14,9 +14,8 @@
  *
  * So there is no default. An entry resolves to an outcome that names which of the three
  * things happened, and a caller must say — in code, at the call site — what a missed
- * deadline means for it. For some (a lock veto that never came) it means "proceed"; for
- * others (a window that never rendered) it means "do not claim this worked". That is a
- * judgement only the call site can make, and now it has to.
+ * deadline means for it — for a window that never rendered, "do not claim this worked".
+ * That is a judgement only the call site can make, and now it has to.
  */
 
 /**

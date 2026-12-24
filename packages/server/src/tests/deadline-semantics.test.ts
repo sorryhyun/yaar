@@ -98,9 +98,9 @@ describe('F-15 — a timeout is never observable as a success', () => {
   });
 
   it('a window update or close does not wait on the frontend', async () => {
-    // The frontend answers window.close and window.updateContent *only* to refuse them, on
-    // a lock the server has already checked — so the verbs must not wait for a veto. They
-    // once did, and every append to an unlocked window cost a dead 500ms.
+    // The frontend never answers window.close or window.updateContent: the lock is checked
+    // against the server's registry. The verbs once waited for a veto anyway, and every
+    // append to an unlocked window cost a dead 500ms.
     const reg = new WindowStateRegistry();
     reg.handleAction(
       {
