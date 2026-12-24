@@ -16,7 +16,7 @@
  */
 import { describe, it, expect } from 'bun:test';
 import { IFRAME_APP_PROTOCOL_SCRIPT } from '../iframe-scripts/app-protocol.js';
-import { IFRAME_CONTEXTMENU_SCRIPT } from '../iframe-scripts/contextmenu.js';
+import { IFRAME_CONTEXTMENU_SCRIPT } from '../injected-scripts.generated.js';
 
 type Listener = (e: unknown) => void;
 

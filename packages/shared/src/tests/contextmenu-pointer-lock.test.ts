@@ -13,40 +13,49 @@
  * pointer-lock test into the `dominated` check would read as the same behaviour and
  * silently restore that bug, so this asserts the guard sits below preventDefault.
  *
- * Grepping the shipped script, as in capture-inline-style.test.ts: it is a template
- * string injected into an iframe, and happy-dom has no pointer lock to drive it with.
+ * Run over a stub window: happy-dom has no pointer lock to drive it with.
  */
 import { describe, it, expect } from 'bun:test';
-import { IFRAME_CONTEXTMENU_SCRIPT } from '../iframe-scripts/contextmenu.js';
+import { IFRAME_CONTEXTMENU_SCRIPT } from '../injected-scripts.generated.js';
 
-/** Source with `//` line comments dropped — the assertions are about code, not prose. */
-function shippedCode(): string {
-  return IFRAME_CONTEXTMENU_SCRIPT.split('\n')
-    .map((line) => line.replace(/^\s*\/\/.*$/, ''))
-    .join('\n');
+type Handler = (e: Record<string, unknown>) => void;
+
+/** Press a key inside the frame, and list what the script did about it, in order. */
+function press(key: string, mods: Record<string, boolean>, locked: boolean): string[] {
+  const did: string[] = [];
+  const keydown: Handler[] = [];
+  const window: Record<string, unknown> = {
+    parent: { postMessage: () => did.push('told the parent') },
+    top: { postMessage: () => did.push('forwarded') },
+    addEventListener: (type: string, fn: Handler) => void (type === 'keydown' && keydown.push(fn)),
+  };
+  const document = { addEventListener: () => {}, pointerLockElement: locked ? {} : null };
+  new Function('window', 'document', IFRAME_CONTEXTMENU_SCRIPT)(window, document);
+  const event = {
+    key,
+    ...mods,
+    preventDefault: () => did.push('prevented'),
+    stopImmediatePropagation: () => did.push('stopped'),
+  };
+  // The first of the two is the reserved-shortcut listener; stopped, the event ends there.
+  keydown[0](event);
+  return did;
 }
 
 describe('contextmenu script: Ctrl+W under pointer lock', () => {
   it('withholds the close forward while an element holds the lock', () => {
-    expect(shippedCode()).toMatch(
-      /if \(document\.pointerLockElement && e\.ctrlKey && e\.key\.toLowerCase\(\) === 'w'\) return;/,
-    );
+    expect(press('w', { ctrlKey: true }, true)).not.toContain('forwarded');
+    expect(press('w', { ctrlKey: true }, false)).toContain('forwarded');
   });
 
   it('still claims the key from Chrome before withholding it', () => {
-    const code = shippedCode();
-    const prevented = code.indexOf('e.preventDefault();\n    e.stopImmediatePropagation();');
-    const guard = code.indexOf('document.pointerLockElement');
-    const forward = code.indexOf('(window.top || window.parent).postMessage');
-    expect(prevented).toBeGreaterThan(-1);
-    expect(guard).toBeGreaterThan(prevented);
-    expect(forward).toBeGreaterThan(guard);
+    expect(press('w', { ctrlKey: true }, true)).toEqual(['prevented', 'stopped']);
+    expect(press('w', { ctrlKey: true }, false)).toEqual(['prevented', 'stopped', 'forwarded']);
   });
 
   it('leaves Shift+Tab and Ctrl+1-9 reachable, so the lock is escapable', () => {
-    const guard = /if \(document\.pointerLockElement[^\n]*\) return;/.exec(shippedCode());
-    expect(guard).not.toBeNull();
-    expect(guard![0]).not.toMatch(/Tab/);
-    expect(guard![0]).not.toMatch(/'1'/);
+    expect(press('Tab', { shiftKey: true }, true)).toContain('forwarded');
+    expect(press('1', { ctrlKey: true }, true)).toContain('forwarded');
+    expect(press('9', { ctrlKey: true }, true)).toContain('forwarded');
   });
 });

@@ -12,6 +12,7 @@
  */
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { APP_MSG } from '@yaar/shared';
+import { editableHoldsText } from '@yaar/shared/dom';
 import {
   useDesktopStore,
   selectHasMaximizedWindow,
@@ -35,7 +36,6 @@ import { filterImageFiles, uploadImages, uploadFiles, isExternalFileDrag } from 
 import { runLocalToastAction } from '@/lib/localToastActions';
 import {
   applyMonitorStep,
-  editableHoldsText,
   handleShellShortcut,
   monitorStepDirection,
   resolveCloseTopWindow,

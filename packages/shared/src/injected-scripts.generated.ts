@@ -3,23 +3,41 @@
 
 /** What the scripts below were built from. Read by injected-scripts-sync.test.ts only. */
 export const INJECTED_SCRIPT_INPUTS = {
-  sha256: '6d562158ad728363e5f351addfc7c3597791bac1741724650dc5cd1cf61e02ba',
+  sha256: '25312a7f4238e73fb498bbbb67ea8af6185fe592c0c235a750972ee51656e982',
   files: [
     'src/capture-scale.ts',
+    'src/dom/editable.ts',
     'src/dom/form-state.ts',
     'src/dom/index.ts',
+    'src/dom/text-range.ts',
+    'src/dom/touch-drag.ts',
     'src/dom/xml-scrub.ts',
     'src/iframe-scripts/capture.ts',
+    'src/iframe-scripts/contextmenu.ts',
+    'src/iframe-scripts/install-once.ts',
+    'src/iframe-scripts/text-selection.ts',
   ],
   constants: [
+    'APP_MSG.arrowDragEnd',
+    'APP_MSG.arrowDragMove',
+    'APP_MSG.arrowDragStart',
     'APP_MSG.captureRequest',
     'APP_MSG.captureResponse',
+    'APP_MSG.click',
+    'APP_MSG.cursorMove',
+    'APP_MSG.dragStart',
+    'APP_MSG.fileDrop',
+    'APP_MSG.keydown',
+    'APP_MSG.textSelection',
+    'APP_MSG.textSelectionCommand',
+    'APP_MSG.touchPan',
+    'PALETTE_DARK.accent',
   ],
 };
 
 export const IFRAME_CAPTURE_HELPER_SCRIPT = `
 (() => {
-  // packages/shared/src/capture-scale.ts
+  // src/capture-scale.ts
   var CAPTURE_TARGET_EDGE = 1568;
   var MAX_CAPTURE_SCALE = 3;
   function captureScale(width, height) {
@@ -29,7 +47,7 @@ export const IFRAME_CAPTURE_HELPER_SCRIPT = `
     return Math.min(MAX_CAPTURE_SCALE, Math.max(1, CAPTURE_TARGET_EDGE / edge));
   }
 
-  // packages/shared/src/dom/form-state.ts
+  // src/dom/form-state.ts
   function inlineFormState(clone, original) {
     const SEL = "input, textarea, option";
     const originals = original.querySelectorAll(SEL);
@@ -66,7 +84,7 @@ export const IFRAME_CAPTURE_HELPER_SCRIPT = `
       } catch {}
     }
   }
-  // packages/shared/src/dom/xml-scrub.ts
+  // src/dom/xml-scrub.ts
   var XML_BAD_CHARS = /[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uFFFE\\uFFFF]/g;
   var LONE_HIGH_SURROGATE = /[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])/g;
   var LOW_OR_PAIR = /[\\uD800-\\uDBFF][\\uDC00-\\uDFFF]|[\\uDC00-\\uDFFF]/g;
@@ -117,7 +135,7 @@ export const IFRAME_CAPTURE_HELPER_SCRIPT = `
         t.nodeValue = cleaned;
     }
   }
-  // packages/shared/src/iframe-scripts/capture.ts
+  // src/iframe-scripts/capture.ts
   function respond(requestId, imageData, reason, degraded) {
     window.parent.postMessage({
       type: "yaar:capture-response",
@@ -427,7 +445,714 @@ export const IFRAME_CAPTURE_HELPER_SCRIPT = `
     window.addEventListener("message", handler);
   }
 
-  // packages/shared/src/iframe-scripts/capture.entry.ts
+  // src/iframe-scripts/capture.entry.ts
+  install();
+})();
+`;
+
+export const IFRAME_CONTEXTMENU_SCRIPT = `
+(() => {
+  // src/dom/editable.ts
+  function editableHoldsText(target) {
+    if (!target || typeof target.tagName !== "string")
+      return false;
+    const el = target;
+    if (el.isContentEditable)
+      return (el.textContent ?? "") !== "";
+    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") {
+      return el.value !== "";
+    }
+    return el.tagName === "SELECT";
+  }
+  // src/dom/touch-drag.ts
+  var SWIPE_MIN_PX = 56;
+  var SWIPE_AXIS_RATIO = 1.4;
+  function swipeDirection(dx, dy, { minDistance = SWIPE_MIN_PX, axisRatio = SWIPE_AXIS_RATIO } = {}) {
+    const ax = Math.abs(dx);
+    const ay = Math.abs(dy);
+    if (ax >= minDistance && ax >= ay * axisRatio)
+      return dx > 0 ? "right" : "left";
+    if (ay >= minDistance && ay >= ax * axisRatio)
+      return dy > 0 ? "down" : "up";
+    return null;
+  }
+  var DRAG_INTENT_PX = 10;
+  var DRAG_AXIS_RATIO = 1.2;
+  function dragAxis(dx, dy) {
+    const ax = Math.abs(dx);
+    const ay = Math.abs(dy);
+    if (ax >= DRAG_INTENT_PX && ax >= ay * DRAG_AXIS_RATIO)
+      return "x";
+    if (ay >= DRAG_INTENT_PX)
+      return "y";
+    return null;
+  }
+  var PAN_BLOCKED = { left: true, right: true };
+  function elementOf(target) {
+    return target && target.nodeType === 1 ? target : null;
+  }
+  function scrolls(overflow) {
+    return overflow === "auto" || overflow === "scroll";
+  }
+  function isSlider(node) {
+    if (node.getAttribute("role") === "slider")
+      return true;
+    return node.tagName === "INPUT" && node.type === "range";
+  }
+  function panBlockFrom(target, keepsAxis) {
+    const block = { left: false, right: false };
+    for (let node = elementOf(target);node; node = node.parentElement) {
+      if (node.hasAttribute("data-no-pan") || isSlider(node))
+        return PAN_BLOCKED;
+      if (keepsAxis?.(getComputedStyle(node), "pan-x"))
+        return PAN_BLOCKED;
+      if (node.scrollWidth > node.clientWidth + 1 && scrolls(getComputedStyle(node).overflowX)) {
+        const at = Math.abs(node.scrollLeft);
+        if (at > 1)
+          block.right = true;
+        if (at < node.scrollWidth - node.clientWidth - 1)
+          block.left = true;
+        if (block.left && block.right)
+          return PAN_BLOCKED;
+      }
+    }
+    return block;
+  }
+  function freePullsFrom(target, { keepsAxis, documentScroller: doc } = {}) {
+    let down = !doc || doc.scrollTop <= 0;
+    let up = !doc || doc.scrollTop >= doc.scrollHeight - doc.clientHeight - 1;
+    for (let node = elementOf(target);node && (down || up); node = node.parentElement) {
+      if (node.hasAttribute("data-no-pan"))
+        return { down: false, up: false };
+      if (keepsAxis?.(getComputedStyle(node), "pan-y"))
+        return { down: false, up: false };
+      if (node.scrollHeight <= node.clientHeight + 1)
+        continue;
+      const above = down && node.scrollTop > 0;
+      const below = up && node.scrollTop < node.scrollHeight - node.clientHeight - 1;
+      if ((above || below) && scrolls(getComputedStyle(node).overflowY)) {
+        if (above)
+          down = false;
+        if (below)
+          up = false;
+      }
+    }
+    return { down, up };
+  }
+  // src/iframe-scripts/install-once.ts
+  function installOnce(flag) {
+    const flags = window;
+    if (flags[flag])
+      return false;
+    flags[flag] = true;
+    return true;
+  }
+
+  // src/iframe-scripts/contextmenu.ts
+  function postToTop(message) {
+    (window.top || window.parent).postMessage(message, "*");
+  }
+  function postToParent(message) {
+    window.parent.postMessage(message, "*");
+  }
+  var keepsAxis = (style, axis) => {
+    const ta = style.touchAction;
+    return !!ta && ta !== "auto" && ta !== "manipulation" && !ta.includes(axis);
+  };
+  function install() {
+    if (!installOnce("__yaarContextMenuInstalled"))
+      return;
+    let rightDragging = false;
+    let rightPointerId = -1;
+    document.addEventListener("pointerdown", (e) => {
+      if (e.button !== 2)
+        return;
+      rightDragging = true;
+      rightPointerId = e.pointerId;
+      try {
+        e.target.setPointerCapture(e.pointerId);
+      } catch {}
+      postToParent({
+        type: "yaar:arrow-drag-start",
+        clientX: e.clientX,
+        clientY: e.clientY
+      });
+    });
+    document.addEventListener("pointermove", (e) => {
+      if (!rightDragging || e.pointerId !== rightPointerId)
+        return;
+      postToParent({
+        type: "yaar:arrow-drag-move",
+        clientX: e.clientX,
+        clientY: e.clientY
+      });
+    });
+    document.addEventListener("pointerup", (e) => {
+      if (!rightDragging || e.pointerId !== rightPointerId)
+        return;
+      rightDragging = false;
+      rightPointerId = -1;
+      postToParent({
+        type: "yaar:arrow-drag-end",
+        clientX: e.clientX,
+        clientY: e.clientY
+      });
+    });
+    let cursorX = 0, cursorY = 0, cursorQueued = false;
+    document.addEventListener("pointermove", (e) => {
+      cursorX = e.clientX;
+      cursorY = e.clientY;
+      if (cursorQueued)
+        return;
+      cursorQueued = true;
+      requestAnimationFrame(() => {
+        cursorQueued = false;
+        postToParent({
+          type: "yaar:cursor-move",
+          clientX: cursorX,
+          clientY: cursorY
+        });
+      });
+    });
+    let coarse = false;
+    try {
+      coarse = window.matchMedia("(pointer: coarse)").matches;
+    } catch {}
+    let pan = null;
+    function postPan(phase, dx, dy, axis) {
+      postToParent({ type: "yaar:touch-pan", phase, dx, dy, axis });
+    }
+    if (coarse) {
+      document.addEventListener("touchstart", (e) => {
+        if (pan && pan.claimed)
+          postPan("cancel", 0, 0, pan.axis);
+        pan = null;
+        const t = e.touches[0];
+        if (!t || e.touches.length > 1)
+          return;
+        const block = panBlockFrom(e.target, keepsAxis);
+        const pull = freePullsFrom(e.target, {
+          keepsAxis,
+          documentScroller: document.scrollingElement
+        });
+        if (block.left && block.right && !pull.down && !pull.up)
+          return;
+        pan = {
+          x: t.screenX,
+          y: t.screenY,
+          block,
+          pull: pull.down,
+          raise: pull.up,
+          axis: null,
+          claimed: false
+        };
+      }, { capture: true, passive: true });
+      const contain = document.createElement("style");
+      contain.textContent = ":where(html){overscroll-behavior:none}";
+      (document.head || document.documentElement).appendChild(contain);
+      window.addEventListener("touchmove", (e) => {
+        const t = e.touches[0];
+        if (!pan || !t)
+          return;
+        if (window.__yaarTouchClaimed) {
+          pan = null;
+          return;
+        }
+        const dx = t.screenX - pan.x, dy = t.screenY - pan.y;
+        if (!pan.axis) {
+          const appTook = e.defaultPrevented;
+          pan.axis = dragAxis(dx, dy);
+          if (!pan.axis)
+            return;
+          const ours = pan.axis === "y" ? pan.pull && dy > 0 || pan.raise && dy < 0 : !pan.block[dx > 0 ? "right" : "left"];
+          if (appTook || !ours) {
+            pan = null;
+            return;
+          }
+          pan.claimed = true;
+          postPan("start", dx, dy, pan.axis);
+        }
+        postPan("move", dx, dy, pan.axis);
+      }, { passive: true });
+      window.addEventListener("touchend", (e) => {
+        const p = pan;
+        pan = null;
+        const t = e.changedTouches[0];
+        if (!p || !t || window.__yaarTouchClaimed)
+          return;
+        const dx = t.screenX - p.x, dy = t.screenY - p.y;
+        if (!p.claimed) {
+          if (p.axis)
+            return;
+          const swipe = swipeDirection(dx, dy);
+          if ((swipe === "left" || swipe === "right") && !p.block[swipe])
+            p.axis = "x";
+          else if (swipe === "down" && p.pull || swipe === "up" && p.raise)
+            p.axis = "y";
+          else
+            return;
+          postPan("start", 0, 0, p.axis);
+        }
+        postPan("end", dx, dy, p.axis);
+      }, true);
+      window.addEventListener("touchcancel", () => {
+        if (pan && pan.claimed)
+          postPan("cancel", 0, 0, pan.axis);
+        pan = null;
+      }, true);
+    }
+    document.addEventListener("click", () => {
+      postToParent({ type: "yaar:click" });
+    });
+    document.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+    });
+    window.addEventListener("keydown", (e) => {
+      let dominated = false;
+      if (e.key === "Tab" && e.shiftKey)
+        dominated = true;
+      if (e.ctrlKey && e.key >= "1" && e.key <= "9")
+        dominated = true;
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w")
+        dominated = true;
+      if (!dominated)
+        return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (document.pointerLockElement && e.ctrlKey && e.key.toLowerCase() === "w")
+        return;
+      postToTop({
+        type: "yaar:keydown",
+        key: e.key,
+        shiftKey: e.shiftKey,
+        ctrlKey: e.ctrlKey,
+        altKey: e.altKey,
+        metaKey: e.metaKey
+      });
+    }, true);
+    window.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight")
+        return;
+      if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey)
+        return;
+      if (e.repeat || e.isComposing || document.pointerLockElement)
+        return;
+      if (editableHoldsText(e.target))
+        return;
+      setTimeout(() => {
+        if (e.defaultPrevented)
+          return;
+        postToTop({
+          type: "yaar:keydown",
+          key: e.key,
+          shiftKey: true,
+          ctrlKey: false,
+          altKey: false,
+          metaKey: false
+        });
+      }, 0);
+    });
+    document.addEventListener("dragstart", (e) => {
+      let text = "";
+      try {
+        text = (window.getSelection() || "").toString().trim();
+      } catch {}
+      if (text) {
+        try {
+          e.dataTransfer.setData("application/x-yaar-text", text);
+        } catch {}
+      } else {
+        try {
+          text = (e.dataTransfer.getData("text/plain") || "").trim();
+        } catch {}
+      }
+      if (!text)
+        return;
+      postToParent({
+        type: "yaar:drag-start",
+        text
+      });
+    });
+    let localDrag = false;
+    document.addEventListener("dragstart", () => {
+      localDrag = true;
+    }, true);
+    document.addEventListener("dragend", () => {
+      localDrag = false;
+    }, true);
+    function claimableFileDrop(e) {
+      if (e.defaultPrevented || localDrag)
+        return false;
+      const types = e.dataTransfer && e.dataTransfer.types;
+      if (!types)
+        return false;
+      if (!Array.from(types).includes("Files"))
+        return false;
+      const t = e.target;
+      if (t && t.tagName === "INPUT" && String(t.type).toLowerCase() === "file")
+        return false;
+      return true;
+    }
+    window.addEventListener("dragover", (e) => {
+      if (!claimableFileDrop(e))
+        return;
+      e.preventDefault();
+      try {
+        e.dataTransfer.dropEffect = "copy";
+      } catch {}
+    });
+    window.addEventListener("drop", (e) => {
+      if (!claimableFileDrop(e))
+        return;
+      e.preventDefault();
+      const files = Array.from(e.dataTransfer.files || []);
+      if (!files.length)
+        return;
+      postToParent({ type: "yaar:file-drop", files });
+    });
+  }
+
+  // src/iframe-scripts/contextmenu.entry.ts
+  install();
+})();
+`;
+
+export const IFRAME_TEXT_SELECTION_SCRIPT = `
+(() => {
+  // src/dom/text-range.ts
+  var SELECTION_HIGHLIGHT = "yaar-selection";
+  var LONG_PRESS_MS = 400;
+  var LONG_PRESS_SLOP_PX = 8;
+  var AUTO_SCROLL_EDGE_PX = 40;
+  var AUTO_SCROLL_MAX_PX = 16;
+  var segmenter = null;
+  function wordBounds(text, offset) {
+    if (typeof Intl === "undefined" || !Intl.Segmenter)
+      return null;
+    segmenter ??= new Intl.Segmenter(undefined, { granularity: "word" });
+    const segments = segmenter.segment(text);
+    for (const at of [offset, offset - 1]) {
+      if (at < 0 || at >= text.length)
+        continue;
+      const seg = segments.containing(at);
+      if (seg?.isWordLike)
+        return [seg.index, seg.index + seg.segment.length];
+    }
+    return null;
+  }
+  var NOT_SELECTABLE = 'input, textarea, select, button, [contenteditable]:not([contenteditable="false"]), [data-no-select]';
+  function caretAt(x, y) {
+    const doc = document;
+    if (doc.caretPositionFromPoint) {
+      const pos = doc.caretPositionFromPoint(x, y);
+      return pos ? { node: pos.offsetNode, offset: pos.offset } : null;
+    }
+    const range = doc.caretRangeFromPoint?.(x, y);
+    return range ? { node: range.startContainer, offset: range.startOffset } : null;
+  }
+  function textCaretAt(x, y, within) {
+    const caret = caretAt(x, y);
+    if (!caret || caret.node.nodeType !== 3)
+      return null;
+    if (within && !within.contains(caret.node))
+      return null;
+    const parent = caret.node.parentElement;
+    return !parent || parent.closest(NOT_SELECTABLE) ? null : caret;
+  }
+  function wordRangeAt(x, y, within) {
+    const caret = textCaretAt(x, y, within);
+    if (!caret)
+      return null;
+    const bounds = wordBounds(caret.node.textContent ?? "", caret.offset);
+    if (!bounds)
+      return null;
+    const range = document.createRange();
+    range.setStart(caret.node, bounds[0]);
+    range.setEnd(caret.node, bounds[1]);
+    return range;
+  }
+  function shown(node) {
+    const el = node.parentElement;
+    if (!el || el.closest(\`script, style, noscript, template, \${NOT_SELECTABLE}\`))
+      return false;
+    return typeof el.checkVisibility !== "function" || el.checkVisibility();
+  }
+  function rangeAll(within) {
+    const walker = document.createTreeWalker(within, 4, null);
+    const nodes = [];
+    for (let n = walker.nextNode();n; n = walker.nextNode()) {
+      if (/\\S/.test(n.data))
+        nodes.push(n);
+    }
+    const first = nodes.find(shown);
+    let last;
+    for (let i = nodes.length - 1;i >= 0 && !last; i--)
+      if (shown(nodes[i]))
+        last = nodes[i];
+    if (!first || !last)
+      return null;
+    const range = document.createRange();
+    range.setStart(first, 0);
+    range.setEnd(last, last.data.length);
+    return range;
+  }
+  function spanBetween(a, b) {
+    const range = document.createRange();
+    range.setStart(a.node, a.offset);
+    range.setEnd(b.node, b.offset);
+    if (range.collapsed) {
+      range.setStart(b.node, b.offset);
+      range.setEnd(a.node, a.offset);
+    }
+    return range.collapsed ? null : range;
+  }
+  function caretLine(range, end) {
+    const atStart = end === "start";
+    const caret = range.cloneRange();
+    caret.collapse(atStart);
+    const box = caret.getBoundingClientRect();
+    if (box.height)
+      return { x: box.left, top: box.top, bottom: box.bottom };
+    const rects = range.getClientRects();
+    const edge = rects.length ? rects[atStart ? 0 : rects.length - 1] : range.getBoundingClientRect();
+    return { x: atStart ? edge.left : edge.right, top: edge.top, bottom: edge.bottom };
+  }
+  function autoScrollStep(y, top, bottom) {
+    const edge = AUTO_SCROLL_EDGE_PX;
+    if (y < top + edge) {
+      return -Math.ceil(AUTO_SCROLL_MAX_PX * Math.min(1, (top + edge - y) / edge));
+    }
+    if (y > bottom - edge) {
+      return Math.ceil(AUTO_SCROLL_MAX_PX * Math.min(1, (y - bottom + edge) / edge));
+    }
+    return 0;
+  }
+  function scrollerBelow(node, within) {
+    for (let el = node.nodeType === 1 ? node : node.parentElement;el && el !== within && el !== el.ownerDocument.documentElement; el = el.parentElement) {
+      if (el.scrollHeight <= el.clientHeight + 1)
+        continue;
+      const { overflowY } = getComputedStyle(el);
+      if (overflowY === "auto" || overflowY === "scroll")
+        return el;
+    }
+    return null;
+  }
+  // src/iframe-scripts/install-once.ts
+  function installOnce(flag) {
+    const flags = window;
+    if (flags[flag])
+      return false;
+    flags[flag] = true;
+    return true;
+  }
+
+  // src/iframe-scripts/text-selection.ts
+  function onPhone() {
+    const root = document.documentElement;
+    return !!root && root.getAttribute("data-form-factor") === "mobile";
+  }
+  function post(selection) {
+    window.parent.postMessage({ type: "yaar:text-selection", selection }, "*");
+  }
+  function claim(on) {
+    window.__yaarTouchClaimed = on;
+  }
+  function rectOf(r) {
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  }
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+  function scrollerOf(node) {
+    return scrollerBelow(node, document.body);
+  }
+  function install() {
+    if (!installOnce("__yaarTextSelectionInstalled"))
+      return;
+    const style = document.createElement("style");
+    style.textContent = 'html[data-form-factor="mobile"], html[data-form-factor="mobile"] * {' + "-webkit-user-select:none !important;user-select:none !important}" + 'html[data-form-factor="mobile"] :is(input, textarea, ' + '[contenteditable]:not([contenteditable="false"]), ' + '[contenteditable]:not([contenteditable="false"]) *) {' + "-webkit-user-select:text !important;user-select:text !important}" + \`::highlight(\${SELECTION_HIGHLIGHT}){background-color:\` + \`color-mix(in srgb, var(--yaar-accent, \${"#539bf5"}) 35%, transparent);\` + "color:inherit}";
+    (document.head || document.documentElement).appendChild(style);
+    let sel = null;
+    let textSent = false;
+    let start = null;
+    let moved = false;
+    let press = 0;
+    let drag = null;
+    function paint() {
+      const highlights = typeof CSS !== "undefined" && CSS.highlights;
+      if (!highlights)
+        return;
+      if (sel)
+        highlights.set(SELECTION_HIGHLIGHT, new Highlight(sel));
+      else
+        highlights.delete(SELECTION_HIGHLIGHT);
+    }
+    function report() {
+      if (sel && !(sel.startContainer.isConnected && sel.endContainer.isConnected)) {
+        sel = null;
+        paint();
+      }
+      if (!sel) {
+        post(null);
+        return;
+      }
+      const out = {
+        start: caretLine(sel, "start"),
+        end: caretLine(sel, "end"),
+        bounds: rectOf(sel.getBoundingClientRect())
+      };
+      const scroller = scrollerOf(sel.commonAncestorContainer);
+      if (scroller)
+        out.clip = rectOf(scroller.getBoundingClientRect());
+      if (!textSent)
+        out.text = sel.toString();
+      textSent = true;
+      post(out);
+    }
+    function select(range) {
+      sel = range;
+      textSent = false;
+      paint();
+      report();
+    }
+    let reportQueued = false;
+    function reportSoon() {
+      if (!sel || reportQueued)
+        return;
+      reportQueued = true;
+      requestAnimationFrame(() => {
+        reportQueued = false;
+        if (sel)
+          report();
+      });
+    }
+    function cancelPress() {
+      if (press)
+        clearTimeout(press);
+      press = 0;
+    }
+    document.addEventListener("touchstart", (e) => {
+      claim(false);
+      cancelPress();
+      moved = false;
+      start = null;
+      const t = e.touches[0];
+      if (!t || e.touches.length > 1 || !onPhone())
+        return;
+      start = { x: t.clientX, y: t.clientY };
+      const target = e.target;
+      if (!target || target.nodeType !== 1 || target.closest(NOT_SELECTABLE))
+        return;
+      const { clientX: x, clientY: y } = t;
+      press = setTimeout(() => {
+        press = 0;
+        const range = wordRangeAt(x, y);
+        if (!range)
+          return;
+        claim(true);
+        select(range);
+      }, LONG_PRESS_MS);
+    }, { capture: true, passive: true });
+    document.addEventListener("touchmove", (e) => {
+      const t = e.touches[0];
+      if (!start || !t || moved)
+        return;
+      if (Math.abs(t.clientX - start.x) > LONG_PRESS_SLOP_PX || Math.abs(t.clientY - start.y) > LONG_PRESS_SLOP_PX) {
+        moved = true;
+        cancelPress();
+      }
+    }, { capture: true, passive: true });
+    document.addEventListener("touchend", (e) => {
+      cancelPress();
+      const tapped = start && !moved;
+      start = null;
+      if (window.__yaarTouchClaimed) {
+        if (e.cancelable)
+          e.preventDefault();
+        return;
+      }
+      if (tapped && sel) {
+        sel = null;
+        paint();
+        report();
+      }
+    }, true);
+    document.addEventListener("touchcancel", () => {
+      cancelPress();
+      start = null;
+    }, true);
+    document.addEventListener("scroll", reportSoon, { capture: true, passive: true });
+    window.addEventListener("resize", reportSoon);
+    function probeBox({ scroller }) {
+      const box = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+      if (scroller) {
+        const r = scroller.getBoundingClientRect();
+        box.left = Math.max(box.left, r.left);
+        box.top = Math.max(box.top, r.top);
+        box.right = Math.min(box.right, r.right);
+        box.bottom = Math.min(box.bottom, r.bottom);
+      }
+      return box;
+    }
+    function extend(drag) {
+      const box = probeBox(drag);
+      const caret = textCaretAt(clamp(drag.x, box.left + 1, box.right - 1), clamp(drag.y, box.top + 1, box.bottom - 1));
+      if (!caret)
+        return;
+      const range = spanBetween(drag.anchor, caret);
+      if (range)
+        select(range);
+    }
+    function autoScroll() {
+      if (!drag)
+        return;
+      drag.frame = 0;
+      const box = probeBox(drag);
+      const step = autoScrollStep(drag.y, box.top, box.bottom);
+      if (!step)
+        return;
+      const scroller = drag.scroller || document.scrollingElement || document.documentElement;
+      const before = scroller.scrollTop;
+      scroller.scrollTop = before + step;
+      if (scroller.scrollTop === before)
+        return;
+      extend(drag);
+      drag.frame = requestAnimationFrame(autoScroll);
+    }
+    function endDrag() {
+      if (drag && drag.frame)
+        cancelAnimationFrame(drag.frame);
+      drag = null;
+    }
+    window.addEventListener("message", (e) => {
+      const d = e.data;
+      if (!d || d.type !== "yaar:text-selection-command" || e.source !== window.parent)
+        return;
+      if (d.op === "clear") {
+        endDrag();
+        sel = null;
+        paint();
+      } else if (d.op === "selectAll") {
+        const all = document.body && rangeAll(document.body);
+        if (all)
+          select(all);
+      } else if (d.op === "dragStart" && sel) {
+        endDrag();
+        const anchor = d.end === "start" ? { node: sel.endContainer, offset: sel.endOffset } : { node: sel.startContainer, offset: sel.startOffset };
+        drag = { anchor, scroller: scrollerOf(anchor.node), x: 0, y: 0, frame: 0 };
+      } else if (d.op === "drag" && drag) {
+        drag.x = Number(d.x) || 0;
+        drag.y = Number(d.y) || 0;
+        extend(drag);
+        if (!drag.frame)
+          drag.frame = requestAnimationFrame(autoScroll);
+      } else if (d.op === "dragEnd") {
+        endDrag();
+      }
+    });
+  }
+
+  // src/iframe-scripts/text-selection.entry.ts
   install();
 })();
 `;

@@ -1,5 +1,5 @@
 /**
- * Inline JS text selection for app frames on a phone (#123).
+ * Text selection for app frames on a phone (#123).
  *
  * The frame half of the shell's own text selection (the frontend's `lib/textSelection.ts`
  * and `PhoneTextSelection.tsx`). A native selection on a phone brings up Chrome's toolbar,
@@ -25,26 +25,80 @@
  */
 import { APP_MSG } from '../app-protocol.js';
 import { PALETTE_DARK } from '../design/tokens.js';
-import { installGuard } from './prelude.js';
+import {
+  LONG_PRESS_MS,
+  LONG_PRESS_SLOP_PX,
+  NOT_SELECTABLE,
+  SELECTION_HIGHLIGHT,
+  autoScrollStep,
+  caretLine,
+  rangeAll,
+  scrollerBelow,
+  spanBetween,
+  textCaretAt,
+  wordRangeAt,
+  type Caret,
+  type CaretLine,
+} from '../dom/index.js';
+import { installOnce } from './install-once.js';
 
-export const IFRAME_TEXT_SELECTION_SCRIPT = `
-(function() {
-  ${installGuard('__yaarTextSelectionInstalled')}
+interface Rect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
 
-  // LONG_PRESS_MS and the long-press slop in the frontend's PhoneTextSelection.tsx.
-  var LONG_PRESS_MS = 400;
-  var SLOP_PX = 8;
-  // How close to the edge of what scrolls a dragged handle starts scrolling it, and how
-  // far one frame of that scroll goes at most. The same pair as lib/textSelection.ts.
-  var EDGE_PX = 40;
-  var MAX_SCROLL_PX = 16;
-  var HIGHLIGHT = 'yaar-selection';
-  var NOT_SELECTABLE = 'input, textarea, select, button, ' +
-    '[contenteditable]:not([contenteditable="false"]), [data-no-select]';
+/** What the desktop draws from, in frame client coordinates (`APP_MSG.textSelection`). */
+interface SelectionReport {
+  start: CaretLine;
+  end: CaretLine;
+  bounds: Rect;
+  clip?: Rect;
+  text?: string;
+}
 
-  // !important because an app's own \`user-select: text\` on some element would otherwise
+/** A handle being dragged: the end that stays put, and where the finger has the other. */
+interface EndDrag {
+  anchor: Caret;
+  scroller: Element | null;
+  x: number;
+  y: number;
+  frame: number;
+}
+
+function onPhone(): boolean {
+  const root = document.documentElement;
+  return !!root && root.getAttribute('data-form-factor') === 'mobile';
+}
+
+function post(selection: SelectionReport | null): void {
+  window.parent.postMessage({ type: APP_MSG.textSelection, selection }, '*');
+}
+
+function claim(on: boolean): void {
+  window.__yaarTouchClaimed = on;
+}
+
+function rectOf(r: DOMRect): Rect {
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/** What scrolls the text at `node`, or null when the document itself does. */
+function scrollerOf(node: Node): Element | null {
+  return scrollerBelow(node, document.body);
+}
+
+export function install(): void {
+  if (!installOnce('__yaarTextSelectionInstalled')) return;
+
+  // !important because an app's own `user-select: text` on some element would otherwise
   // bring the native selection, and Chrome's toolbar with it, back for that element.
-  var style = document.createElement('style');
+  const style = document.createElement('style');
   style.textContent =
     'html[data-form-factor="mobile"], html[data-form-factor="mobile"] * {' +
     '-webkit-user-select:none !important;user-select:none !important}' +
@@ -52,126 +106,23 @@ export const IFRAME_TEXT_SELECTION_SCRIPT = `
     '[contenteditable]:not([contenteditable="false"]), ' +
     '[contenteditable]:not([contenteditable="false"]) *) {' +
     '-webkit-user-select:text !important;user-select:text !important}' +
-    '::highlight(' + HIGHLIGHT + '){background-color:' +
-    'color-mix(in srgb, var(--yaar-accent, ${PALETTE_DARK.accent}) 35%, transparent);' +
+    `::highlight(${SELECTION_HIGHLIGHT}){background-color:` +
+    `color-mix(in srgb, var(--yaar-accent, ${PALETTE_DARK.accent}) 35%, transparent);` +
     'color:inherit}';
   (document.head || document.documentElement).appendChild(style);
 
-  function onPhone() {
-    var root = document.documentElement;
-    return !!root && root.getAttribute('data-form-factor') === 'mobile';
-  }
-
-  function post(message) {
-    message.type = '${APP_MSG.textSelection}';
-    window.parent.postMessage(message, '*');
-  }
-
-  var sel = null;
-  var textSent = false;
-  var start = null;
-  var moved = false;
-  var press = 0;
-  var drag = null;
-
-  function claim(on) {
-    window.__yaarTouchClaimed = on;
-  }
+  let sel: Range | null = null;
+  let textSent = false;
+  let start: { x: number; y: number } | null = null;
+  let moved = false;
+  let press: ReturnType<typeof setTimeout> | 0 = 0;
+  let drag: EndDrag | null = null;
 
   function paint() {
-    var highlights = typeof CSS !== 'undefined' && CSS.highlights;
+    const highlights = typeof CSS !== 'undefined' && CSS.highlights;
     if (!highlights) return;
-    if (sel) highlights.set(HIGHLIGHT, new Highlight(sel));
-    else highlights['delete'](HIGHLIGHT);
-  }
-
-  function caretAt(x, y) {
-    if (document.caretPositionFromPoint) {
-      var pos = document.caretPositionFromPoint(x, y);
-      return pos ? { node: pos.offsetNode, offset: pos.offset } : null;
-    }
-    var range = document.caretRangeFromPoint && document.caretRangeFromPoint(x, y);
-    return range ? { node: range.startContainer, offset: range.startOffset } : null;
-  }
-
-  // A caret in text a selection may hold: not a field's, which keeps the native one.
-  function textCaretAt(x, y) {
-    var caret = caretAt(x, y);
-    if (!caret || caret.node.nodeType !== 3) return null;
-    var parent = caret.node.parentElement;
-    if (!parent || parent.closest(NOT_SELECTABLE)) return null;
-    return caret;
-  }
-
-  // wordBounds() in lib/textSelection.ts: the character after the caret first, then the
-  // one before it, and Intl.Segmenter for text with no spaces to split on.
-  var segmenter = null;
-  function wordRangeAt(x, y) {
-    var caret = textCaretAt(x, y);
-    if (!caret || typeof Intl === 'undefined' || !Intl.Segmenter) return null;
-    segmenter = segmenter || new Intl.Segmenter(undefined, { granularity: 'word' });
-    var text = caret.node.textContent || '';
-    var segments = segmenter.segment(text);
-    var tries = [caret.offset, caret.offset - 1];
-    for (var i = 0; i < tries.length; i++) {
-      if (tries[i] < 0 || tries[i] >= text.length) continue;
-      var seg = segments.containing(tries[i]);
-      if (seg && seg.isWordLike) {
-        var range = document.createRange();
-        range.setStart(caret.node, seg.index);
-        range.setEnd(caret.node, seg.index + seg.segment.length);
-        return range;
-      }
-    }
-    return null;
-  }
-
-  function shown(node) {
-    var el = node.parentElement;
-    if (!el || el.closest('script, style, noscript, template, ' + NOT_SELECTABLE)) return false;
-    return typeof el.checkVisibility !== 'function' || el.checkVisibility();
-  }
-
-  // rangeAll() in lib/textSelection.ts: first to last piece of text that shows, so both
-  // ends sit in text and the handles have a line to hang from.
-  function rangeAll() {
-    if (!document.body) return null;
-    var walker = document.createTreeWalker(document.body, 4 /* SHOW_TEXT */, null);
-    var nodes = [];
-    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (/\\S/.test(n.data)) nodes.push(n);
-    }
-    var first = null, last = null;
-    for (var i = 0; i < nodes.length && !first; i++) if (shown(nodes[i])) first = nodes[i];
-    for (var j = nodes.length - 1; j >= 0 && !last; j--) if (shown(nodes[j])) last = nodes[j];
-    if (!first || !last) return null;
-    var range = document.createRange();
-    range.setStart(first, 0);
-    range.setEnd(last, last.data.length);
-    return range;
-  }
-
-  // spanBetween() in lib/textSelection.ts: whichever order the two points are in.
-  function spanBetween(a, b) {
-    var range = document.createRange();
-    range.setStart(a.node, a.offset);
-    range.setEnd(b.node, b.offset);
-    if (range.collapsed) {
-      range.setStart(b.node, b.offset);
-      range.setEnd(a.node, a.offset);
-    }
-    return range.collapsed ? null : range;
-  }
-
-  // caretLine() in lib/textSelection.ts.
-  function caretLine(range, atStart) {
-    var caret = range.cloneRange();
-    caret.collapse(atStart);
-    var box = caret.getBoundingClientRect();
-    if (box.height) return { x: box.left, top: box.top, bottom: box.bottom };
-    var rects = range.getClientRects();
-    box = rects.length ? rects[atStart ? 0 : rects.length - 1] : range.getBoundingClientRect();
-    return { x: atStart ? box.left : box.right, top: box.top, bottom: box.bottom };
+    if (sel) highlights.set(SELECTION_HIGHLIGHT, new Highlight(sel));
+    else highlights.delete(SELECTION_HIGHLIGHT);
   }
 
   function report() {
@@ -181,39 +132,35 @@ export const IFRAME_TEXT_SELECTION_SCRIPT = `
       paint();
     }
     if (!sel) {
-      post({ selection: null });
+      post(null);
       return;
     }
-    var box = sel.getBoundingClientRect();
-    var out = {
-      start: caretLine(sel, true),
-      end: caretLine(sel, false),
-      bounds: { left: box.left, top: box.top, width: box.width, height: box.height }
+    const out: SelectionReport = {
+      start: caretLine(sel, 'start'),
+      end: caretLine(sel, 'end'),
+      bounds: rectOf(sel.getBoundingClientRect()),
     };
     // What scrolls the text, so a handle whose end scrolled out of it is not drawn over
     // the app's own header or footer; the frame's edges are the desktop's to add.
-    var scroller = scrollerOf(sel.commonAncestorContainer);
-    if (scroller) {
-      var c = scroller.getBoundingClientRect();
-      out.clip = { left: c.left, top: c.top, width: c.width, height: c.height };
-    }
+    const scroller = scrollerOf(sel.commonAncestorContainer);
+    if (scroller) out.clip = rectOf(scroller.getBoundingClientRect());
     if (!textSent) out.text = sel.toString();
     textSent = true;
-    post({ selection: out });
+    post(out);
   }
 
-  function select(range) {
+  function select(range: Range): void {
     sel = range;
     textSent = false;
     paint();
     report();
   }
 
-  var reportQueued = false;
+  let reportQueued = false;
   function reportSoon() {
     if (!sel || reportQueued) return;
     reportQueued = true;
-    requestAnimationFrame(function() {
+    requestAnimationFrame(() => {
       reportQueued = false;
       if (sel) report();
     });
@@ -224,82 +171,86 @@ export const IFRAME_TEXT_SELECTION_SCRIPT = `
     press = 0;
   }
 
-  document.addEventListener('touchstart', function(e) {
-    claim(false);
-    cancelPress();
-    moved = false;
-    start = null;
-    var t = e.touches[0];
-    if (!t || e.touches.length > 1 || !onPhone()) return;
-    start = { x: t.clientX, y: t.clientY };
-    var target = e.target;
-    if (!target || target.nodeType !== 1 || target.closest(NOT_SELECTABLE)) return;
-    var x = t.clientX, y = t.clientY;
-    press = setTimeout(function() {
-      press = 0;
-      var range = wordRangeAt(x, y);
-      if (!range) return;
-      claim(true);
-      select(range);
-    }, LONG_PRESS_MS);
-  }, { capture: true, passive: true });
+  document.addEventListener(
+    'touchstart',
+    (e) => {
+      claim(false);
+      cancelPress();
+      moved = false;
+      start = null;
+      const t = e.touches[0];
+      if (!t || e.touches.length > 1 || !onPhone()) return;
+      start = { x: t.clientX, y: t.clientY };
+      const target = e.target as Element | null;
+      if (!target || target.nodeType !== 1 || target.closest(NOT_SELECTABLE)) return;
+      const x = t.clientX,
+        y = t.clientY;
+      press = setTimeout(() => {
+        press = 0;
+        const range = wordRangeAt(x, y);
+        if (!range) return;
+        claim(true);
+        select(range);
+      }, LONG_PRESS_MS);
+    },
+    { capture: true, passive: true },
+  );
 
   // Passive, like the relay's in contextmenu.ts, and for the same reason.
-  document.addEventListener('touchmove', function(e) {
-    var t = e.touches[0];
-    if (!start || !t || moved) return;
-    if (Math.abs(t.clientX - start.x) > SLOP_PX || Math.abs(t.clientY - start.y) > SLOP_PX) {
-      moved = true;
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      const t = e.touches[0];
+      if (!start || !t || moved) return;
+      if (
+        Math.abs(t.clientX - start.x) > LONG_PRESS_SLOP_PX ||
+        Math.abs(t.clientY - start.y) > LONG_PRESS_SLOP_PX
+      ) {
+        moved = true;
+        cancelPress();
+      }
+    },
+    { capture: true, passive: true },
+  );
+
+  document.addEventListener(
+    'touchend',
+    (e) => {
       cancelPress();
-    }
-  }, { capture: true, passive: true });
+      const tapped = start && !moved;
+      start = null;
+      if (window.__yaarTouchClaimed) {
+        // The browser would follow the lift with a click on whatever held the word.
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
+      if (tapped && sel) {
+        sel = null;
+        paint();
+        report();
+      }
+    },
+    true,
+  );
 
-  document.addEventListener('touchend', function(e) {
-    cancelPress();
-    var tapped = start && !moved;
-    start = null;
-    if (window.__yaarTouchClaimed) {
-      // The browser would follow the lift with a click on whatever held the word.
-      if (e.cancelable) e.preventDefault();
-      return;
-    }
-    if (tapped && sel) {
-      sel = null;
-      paint();
-      report();
-    }
-  }, true);
-
-  document.addEventListener('touchcancel', function() {
-    cancelPress();
-    start = null;
-  }, true);
+  document.addEventListener(
+    'touchcancel',
+    () => {
+      cancelPress();
+      start = null;
+    },
+    true,
+  );
 
   document.addEventListener('scroll', reportSoon, { capture: true, passive: true });
   window.addEventListener('resize', reportSoon);
 
-  function clamp(v, lo, hi) {
-    return v < lo ? lo : v > hi ? hi : v;
-  }
-
-  function scrollerOf(node) {
-    for (var el = node.nodeType === 1 ? node : node.parentElement;
-         el && el !== document.body && el !== document.documentElement;
-         el = el.parentElement) {
-      if (el.scrollHeight > el.clientHeight + 1) {
-        var overflow = getComputedStyle(el).overflowY;
-        if (overflow === 'auto' || overflow === 'scroll') return el;
-      }
-    }
-    return null;
-  }
-
   // The part of the frame the dragged end can be probed in: what scrolls the text, as
   // much of it as the frame shows.
-  function probeBox() {
-    var box = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
-    if (drag.scroller) {
-      var r = drag.scroller.getBoundingClientRect();
+  function probeBox({ scroller }: EndDrag) {
+    const box = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+    if (scroller) {
+      const r = scroller.getBoundingClientRect();
       box.left = Math.max(box.left, r.left);
       box.top = Math.max(box.top, r.top);
       box.right = Math.min(box.right, r.right);
@@ -308,32 +259,28 @@ export const IFRAME_TEXT_SELECTION_SCRIPT = `
     return box;
   }
 
-  function extend() {
-    var box = probeBox();
-    var caret = textCaretAt(
+  function extend(drag: EndDrag): void {
+    const box = probeBox(drag);
+    const caret = textCaretAt(
       clamp(drag.x, box.left + 1, box.right - 1),
-      clamp(drag.y, box.top + 1, box.bottom - 1)
+      clamp(drag.y, box.top + 1, box.bottom - 1),
     );
     if (!caret) return;
-    var range = spanBetween(drag.anchor, caret);
+    const range = spanBetween(drag.anchor, caret);
     if (range) select(range);
   }
 
   function autoScroll() {
+    if (!drag) return;
     drag.frame = 0;
-    var box = probeBox();
-    var step = 0;
-    if (drag.y < box.top + EDGE_PX) {
-      step = -Math.ceil(MAX_SCROLL_PX * Math.min(1, (box.top + EDGE_PX - drag.y) / EDGE_PX));
-    } else if (drag.y > box.bottom - EDGE_PX) {
-      step = Math.ceil(MAX_SCROLL_PX * Math.min(1, (drag.y - box.bottom + EDGE_PX) / EDGE_PX));
-    }
+    const box = probeBox(drag);
+    const step = autoScrollStep(drag.y, box.top, box.bottom);
     if (!step) return;
-    var scroller = drag.scroller || document.scrollingElement || document.documentElement;
-    var before = scroller.scrollTop;
+    const scroller = drag.scroller || document.scrollingElement || document.documentElement;
+    const before = scroller.scrollTop;
     scroller.scrollTop = before + step;
     if (scroller.scrollTop === before) return;
-    extend();
+    extend(drag);
     drag.frame = requestAnimationFrame(autoScroll);
   }
 
@@ -342,31 +289,31 @@ export const IFRAME_TEXT_SELECTION_SCRIPT = `
     drag = null;
   }
 
-  window.addEventListener('message', function(e) {
-    var d = e.data;
-    if (!d || d.type !== '${APP_MSG.textSelectionCommand}' || e.source !== window.parent) return;
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || d.type !== APP_MSG.textSelectionCommand || e.source !== window.parent) return;
     if (d.op === 'clear') {
       // The desktop let go of it already, so nothing is reported back.
       endDrag();
       sel = null;
       paint();
     } else if (d.op === 'selectAll') {
-      var all = rangeAll();
+      const all = document.body && rangeAll(document.body);
       if (all) select(all);
     } else if (d.op === 'dragStart' && sel) {
       endDrag();
-      var anchor = d.end === 'start'
-        ? { node: sel.endContainer, offset: sel.endOffset }
-        : { node: sel.startContainer, offset: sel.startOffset };
+      const anchor =
+        d.end === 'start'
+          ? { node: sel.endContainer, offset: sel.endOffset }
+          : { node: sel.startContainer, offset: sel.startOffset };
       drag = { anchor: anchor, scroller: scrollerOf(anchor.node), x: 0, y: 0, frame: 0 };
     } else if (d.op === 'drag' && drag) {
       drag.x = Number(d.x) || 0;
       drag.y = Number(d.y) || 0;
-      extend();
+      extend(drag);
       if (!drag.frame) drag.frame = requestAnimationFrame(autoScroll);
     } else if (d.op === 'dragEnd') {
       endDrag();
     }
   });
-})();
-`;
+}

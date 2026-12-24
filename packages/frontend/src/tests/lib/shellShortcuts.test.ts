@@ -1,8 +1,8 @@
 import { describe, expect, it, mock } from 'bun:test';
+import { editableHoldsText } from '@yaar/shared/dom';
 import { DEFAULT_MONITOR_ID } from '@yaar/shared';
 import {
   applyMonitorStep,
-  editableHoldsText,
   handleShellShortcut,
   isCloseWindowShortcut,
   monitorStepDirection,

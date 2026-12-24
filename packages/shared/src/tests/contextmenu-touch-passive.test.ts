@@ -8,31 +8,58 @@
  * seconds, and tapping did not help. Measured over CDP: a sibling frame busy-looping froze
  * the scroll with the non-passive listener, and did not with a passive one.
  *
- * Grepping the shipped script, as in contextmenu-pointer-lock.test.ts: happy-dom has no
- * compositor, so no scroll there can ever be blocked on a listener.
+ * What is asked is how the shipped script registers: happy-dom has no compositor, so no
+ * scroll there can ever be blocked on a listener.
  */
 import { describe, it, expect } from 'bun:test';
-import { IFRAME_CONTEXTMENU_SCRIPT } from '../iframe-scripts/contextmenu.js';
+import { IFRAME_CONTEXTMENU_SCRIPT } from '../injected-scripts.generated.js';
 
-/** Source with `//` line comments dropped — the assertions are about code, not prose. */
-function shippedCode(): string {
-  return IFRAME_CONTEXTMENU_SCRIPT.split('\n')
-    .map((line) => line.replace(/^\s*\/\/.*$/, ''))
-    .join('\n');
+interface Registration {
+  type: string;
+  options: boolean | AddEventListenerOptions | undefined;
+}
+
+/** Everything the script registers and styles on a touch screen. */
+function installOnTouchScreen() {
+  const onWindow: Registration[] = [];
+  const onDocument: Registration[] = [];
+  const recorder = (into: Registration[]) => (type: string, _fn: unknown, options: any) =>
+    void into.push({ type, options });
+  const styles: { textContent?: string }[] = [];
+  const window = {
+    parent: { postMessage: () => {} },
+    matchMedia: () => ({ matches: true }),
+    addEventListener: recorder(onWindow),
+  };
+  const document = {
+    addEventListener: recorder(onDocument),
+    createElement: () => ({}),
+    head: { appendChild: (el: { textContent?: string }) => void styles.push(el) },
+  };
+  new Function('window', 'document', IFRAME_CONTEXTMENU_SCRIPT)(window, document);
+  return { onWindow, onDocument, css: styles.map((s) => s.textContent).join('') };
 }
 
 describe('contextmenu script: touch relay', () => {
   it('registers no touch listener that can block scrolling', () => {
-    expect(shippedCode()).not.toMatch(/passive:\s*false/);
+    const { onWindow, onDocument } = installOnTouchScreen();
+    for (const { options } of [...onWindow, ...onDocument]) {
+      expect(typeof options === 'object' && options.passive === false).toBe(false);
+    }
+    // Left unsaid, passive is up to the browser; the two that sit in a scroll's way say it.
+    const blocking = [...onWindow, ...onDocument].filter(
+      ({ type }) => type === 'touchstart' || type === 'touchmove',
+    );
+    expect(blocking.map(({ type }) => type).sort()).toEqual(['touchmove', 'touchstart']);
+    for (const { options } of blocking) expect(options).toMatchObject({ passive: true });
   });
 
-  it('keeps the touchmove relay registered as passive', () => {
-    expect(shippedCode()).toMatch(
-      /window\.addEventListener\('touchmove',[\s\S]*?\}, \{ passive: true \}\);/,
-    );
+  it('keeps the touchmove relay on window, passive and in the bubble phase', () => {
+    const { onWindow } = installOnTouchScreen();
+    expect(onWindow.find(({ type }) => type === 'touchmove')?.options).toEqual({ passive: true });
   });
 
   it('keeps an overscroll from chaining out of the frame into the shell', () => {
-    expect(shippedCode()).toContain('overscroll-behavior:none');
+    expect(installOnTouchScreen().css).toContain('overscroll-behavior:none');
   });
 });

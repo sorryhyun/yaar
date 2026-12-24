@@ -21,6 +21,8 @@ const TARGET = join(SHARED, 'src/injected-scripts.generated.ts');
 /** Constant name → module in packages/shared/src/iframe-scripts/. */
 const SCRIPTS = {
   IFRAME_CAPTURE_HELPER_SCRIPT: 'capture',
+  IFRAME_CONTEXTMENU_SCRIPT: 'contextmenu',
+  IFRAME_TEXT_SELECTION_SCRIPT: 'text-selection',
 };
 
 /**

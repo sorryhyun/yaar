@@ -8,6 +8,9 @@ interface Window {
   __YAAR_TOKEN__?: string;
   __YAAR_CONSOLE?: { level: string; args: unknown[]; timestamp: number }[];
 
+  /** A long-press took the touch in progress: it is selecting text, not starting a pan. */
+  __yaarTouchClaimed?: boolean;
+
   __yaarCaptureHandler?: (e: MessageEvent) => void;
   __yaarCaptureInstalled?: boolean;
   /** An app's own screenshot, from `defineApp({ onCapture })`. */

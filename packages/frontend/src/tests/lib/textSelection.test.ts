@@ -9,22 +9,24 @@ import { APP_MSG } from '@yaar/shared';
 import {
   autoScrollStep,
   caretAt,
+  rangeAll,
+  spanBetween,
+  wordBounds,
+  wordRangeAt,
+} from '@yaar/shared/dom';
+import {
   claimTouch,
   clearTextSelection,
   dragHandle,
   getTextSelection,
   isTouchClaimed,
-  rangeAll,
   releaseTouch,
   selectAll,
   selectionGeometry,
   selectionText,
   setFrameTextSelection,
   setTextSelection,
-  spanBetween,
   subscribeTextSelection,
-  wordBounds,
-  wordRangeAt,
 } from '@/lib/textSelection';
 import { beginShellDrag } from '@/lib/selection';
 
@@ -96,18 +98,18 @@ describe('caret probing', () => {
 
   it('turns the caret into the range of its word', () => {
     caretOn(text, 9);
-    expect(wordRangeAt(content, 0, 0)?.toString()).toBe('this');
+    expect(wordRangeAt(0, 0, content)?.toString()).toBe('this');
   });
 
   it('refuses a caret outside the content, or not in text', () => {
     const outside = document.createTextNode('elsewhere');
     document.body.appendChild(outside);
     caretOn(outside, 2);
-    expect(wordRangeAt(content, 0, 0)).toBeNull();
+    expect(wordRangeAt(0, 0, content)).toBeNull();
     outside.remove();
 
     caretOn(content, 0);
-    expect(wordRangeAt(content, 0, 0)).toBeNull();
+    expect(wordRangeAt(0, 0, content)).toBeNull();
   });
 });
 

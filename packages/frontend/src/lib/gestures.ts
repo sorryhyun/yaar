@@ -20,45 +20,23 @@
  * The monitor pan, the shade pull and the palette pull ask them, in that order — the
  * palette's landing through `shouldRaisePalette`, the same question with a higher bar.
  */
+import { DRAG_INTENT_PX, SWIPE_MIN_PX } from '@yaar/shared/dom';
+
+// The half of the arithmetic an app frame's touch relay does too, on the other side of
+// the iframe boundary.
+export {
+  DRAG_AXIS_RATIO,
+  DRAG_INTENT_PX,
+  SWIPE_AXIS_RATIO,
+  SWIPE_MIN_PX,
+  dragAxis,
+  swipeDirection,
+  type SwipeDirection,
+  type SwipeOptions,
+} from '@yaar/shared/dom';
 
 /** How far in from the left/right screen edge a monitor swipe has to start. */
 export const EDGE_GUTTER_PX = 20;
-
-/** Travel before a drag counts as a swipe rather than a tap that wandered. */
-export const SWIPE_MIN_PX = 56;
-
-/**
- * How much one axis has to beat the other. A finger arcs; a horizontal swipe that
- * drifts 30px vertically is still horizontal, but a 45° drag is nobody's intent and
- * is better ignored than guessed at.
- */
-export const SWIPE_AXIS_RATIO = 1.4;
-
-export type SwipeDirection = 'left' | 'right' | 'up' | 'down';
-
-export interface SwipeOptions {
-  /** Minimum travel along the winning axis. Defaults to `SWIPE_MIN_PX`. */
-  minDistance?: number;
-  /** How far the winning axis must beat the other. Defaults to `SWIPE_AXIS_RATIO`. */
-  axisRatio?: number;
-}
-
-/**
- * Which way this drag went, or `null` if it went nowhere in particular.
- *
- * `dy` is screen-space: positive is downward, the direction a pull-down travels.
- */
-export function swipeDirection(
-  dx: number,
-  dy: number,
-  { minDistance = SWIPE_MIN_PX, axisRatio = SWIPE_AXIS_RATIO }: SwipeOptions = {},
-): SwipeDirection | null {
-  const ax = Math.abs(dx);
-  const ay = Math.abs(dy);
-  if (ax >= minDistance && ax >= ay * axisRatio) return dx > 0 ? 'right' : 'left';
-  if (ay >= minDistance && ay >= ax * axisRatio) return dy > 0 ? 'down' : 'up';
-  return null;
-}
 
 /**
  * The index a monitor swipe lands on, or `null` when there is nowhere to go.
@@ -75,25 +53,6 @@ export function stepMonitorIndex(current: number, count: number, delta: number):
   return next;
 }
 
-/**
- * Travel before a drag has to say which axis it is on.
- *
- * Much smaller than `SWIPE_MIN_PX`, because this is a different question. `SWIPE_MIN_PX`
- * asks "was that a swipe?" once the finger is up; this asks "is the desktop following
- * this finger?" while it is still down, and the answer has to come early enough that the
- * peek looks like it was there from the first pixel.
- */
-export const DRAG_INTENT_PX = 10;
-
-/**
- * How far the horizontal axis has to beat the vertical one to claim an undecided drag.
- *
- * Lower than `SWIPE_AXIS_RATIO`: at 10px of travel a finger has barely committed to
- * anything, and the tie goes to vertical — an unwanted page scroll is a smaller mistake
- * than a monitor that slides away under a finger that meant to scroll.
- */
-export const DRAG_AXIS_RATIO = 1.2;
-
 /** Resistance applied to a drag that has no monitor to uncover. */
 export const RUBBER_BAND_DIVISOR = 4;
 
@@ -105,21 +64,6 @@ export const PEEK_SETTLE_MS = 220;
 
 /** At most this many window titles are named on the monitor being peeked at. */
 export const PEEK_TITLE_LIMIT = 3;
-
-/**
- * Which axis an in-flight drag has committed to, or `null` while it is still undecided.
- *
- * Once decided it stays decided — the caller locks it — because a finger arcs, and a
- * pan that re-evaluated every frame would hand the drag back to the page halfway
- * through a swipe that was going fine.
- */
-export function dragAxis(dx: number, dy: number): 'x' | 'y' | null {
-  const ax = Math.abs(dx);
-  const ay = Math.abs(dy);
-  if (ax >= DRAG_INTENT_PX && ax >= ay * DRAG_AXIS_RATIO) return 'x';
-  if (ay >= DRAG_INTENT_PX) return 'y';
-  return null;
-}
 
 /**
  * How far the desktop is dragged aside for a finger that has travelled `dx`.

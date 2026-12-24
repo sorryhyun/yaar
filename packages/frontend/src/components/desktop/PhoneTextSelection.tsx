@@ -29,9 +29,16 @@ import {
 import { useTranslation } from 'react-i18next';
 import i18next from 'i18next';
 import { APP_MSG } from '@yaar/shared';
+import {
+  LONG_PRESS_MS,
+  LONG_PRESS_SLOP_PX,
+  NOT_SELECTABLE,
+  wordRangeAt,
+  type CaretLine,
+  type SelectionEnd,
+} from '@yaar/shared/dom';
 import { useDesktopStore } from '@/store';
 import {
-  NOT_SELECTABLE,
   claimTouch,
   clearTextSelection,
   dragHandle,
@@ -44,12 +51,9 @@ import {
   setFrameTextSelection,
   setTextSelection,
   subscribeTextSelection,
-  wordRangeAt,
   type Box,
-  type CaretLine,
   type FrameSelectionReport,
   type HandleDrag,
-  type SelectionEnd,
   type SelectionGeometry,
   type TextSelection,
 } from '@/lib/textSelection';
@@ -59,10 +63,6 @@ import { WINDOW_ID_DATA_ATTR } from '@/constants/layout';
 import { SelectionActionInput } from '../window/SelectionActionInput';
 import styles from '@/styles/desktop/PhoneTextSelection.module.css';
 
-/** Android's own long-press timeout. The frame script's copy is `LONG_PRESS_MS` there. */
-export const LONG_PRESS_MS = 400;
-/** A finger that wandered further than this was scrolling, not holding. */
-const LONG_PRESS_SLOP_PX = 8;
 /** Room kept between the menu and the screen edge, and between the menu and the text. */
 const MENU_MARGIN_PX = 8;
 /** The drawn handle; its touch target is larger (see the stylesheet). */
@@ -193,7 +193,7 @@ export function PhoneTextSelection() {
         timer: setTimeout(() => {
           press = null;
           const windowId = windowIdOf(content);
-          const range = windowId ? wordRangeAt(content, x, y) : null;
+          const range = windowId ? wordRangeAt(x, y, content) : null;
           if (!range || !windowId) return;
           claimTouch();
           setTextSelection(range, windowId);

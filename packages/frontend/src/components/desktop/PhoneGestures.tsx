@@ -20,7 +20,7 @@
  *   after it, for the same reason the pan does: a sheet that appears only once the finger
  *   is up gives the user nothing to aim with and no way to change their mind. Like the
  *   pan it may start anywhere, and for the same reason: it gives way only to a scroll
- *   that still has somewhere to go (`canPullFrom`). The placing is left to CSS through
+ *   that still has somewhere to go (`freePullsFrom`). The placing is left to CSS through
  *   `lib/shade-pull`, which the shade's own grip writes to as well, so pulling it open and
  *   pushing it shut are one gesture described in one place.
  * - **Pull down again**, on the open shade, clears the active monitor's context. The sheet
@@ -36,7 +36,7 @@
  *   with it — what the handle at the bottom edge does, from further up the screen. The
  *   bottom edge is the system's as well as ours, and a pull that starts there keeps
  *   bringing up the phone's own navigation bar instead. It is the pull-down's mirror
- *   (`canRaiseFrom` is `canPullFrom` the other way up), finger-following included: the
+ *   (one walk, `freePullsFrom`, answers for both), finger-following included: the
  *   collapsed sheet rises under the finger, and only the lift decides — far enough
  *   (`shouldRaisePalette`) and it opens with the keyboard, otherwise it falls back. See
  *   `lib/palette-sheet`.
@@ -63,6 +63,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import i18next from 'i18next';
 import { APP_MSG, DEFAULT_MONITOR_ID } from '@yaar/shared';
+import {
+  PAN_BLOCKED,
+  PAN_FREE,
+  freePullsFrom,
+  panBlockFrom,
+  type PanBlock,
+} from '@yaar/shared/dom';
 import { useDesktopStore, selectFullscreenCardId } from '@/store';
 import {
   EDGE_GUTTER_PX,
@@ -154,18 +161,6 @@ interface Drag {
   /** Whether the pan won the direction it set off in. `null` until the axis locks. */
   panning: boolean | null;
 }
-
-/**
- * The pan directions a touch is refused, in finger-travel terms: `right` is a drag
- * rightwards, which is the one that uncovers the surface on the left.
- */
-interface PanBlock {
-  left: boolean;
-  right: boolean;
-}
-
-const PAN_FREE: PanBlock = { left: false, right: false };
-const PAN_BLOCKED: PanBlock = { left: true, right: true };
 
 export function PhoneGestures() {
   const isMobile = useDesktopStore((s) => s.formFactor === 'mobile');
@@ -426,6 +421,7 @@ export function PhoneGestures() {
       const state = useDesktopStore.getState();
       const fromGutter = (e.target as Element | null)?.hasAttribute?.('data-phone-gutter') === true;
       const sheetUp = state.paletteSheetOpen || state.notificationShadeOpen;
+      const pulls = freePullsFrom(e.target);
       drag.current = {
         x: touch.clientX,
         y: touch.clientY,
@@ -434,7 +430,7 @@ export function PhoneGestures() {
         // The shade may be pulled from over a card — which on a phone is most of the
         // screen — so this asks a different question from `panBlockFrom`: not "which
         // way may this pan?" but "would the finger have scrolled something?".
-        canPull: !sheetUp && (fromGutter || canPullFrom(e.target)),
+        canPull: !sheetUp && (fromGutter || pulls.down),
         // Only on the shade itself or its backdrop, and not mid-way through the pull that
         // is still bringing it down: an open shade is the one thing a second pull clears.
         canClear:
@@ -443,13 +439,10 @@ export function PhoneGestures() {
           !pullingShade.current &&
           shadeSettle.current === null &&
           isOnShade(e.target) &&
-          canPullFrom(e.target),
+          pulls.down,
         // Not over a full-screen card: the palette is hidden under it, handle and all, and
         // the card has the whole screen because the user asked for that.
-        canRaise:
-          !sheetUp &&
-          selectFullscreenCardId(state) === null &&
-          (fromGutter || canRaiseFrom(e.target)),
+        canRaise: !sheetUp && selectFullscreenCardId(state) === null && (fromGutter || pulls.up),
         raising: false,
         fromGutter,
         // No monitor-count test: with the CLI on the end of the strip there is somewhere
@@ -766,93 +759,6 @@ export function PhoneGestures() {
       )}
     </>
   );
-}
-
-/**
- * Which way a touch that landed on `el` may not pan.
- *
- * A window used to refuse both directions outright — a card is the monitor's *content*,
- * and sliding the desktop out from under something the user is reading is not what the
- * drag meant. But on a phone the card *is* the screen, so that left the pan startable
- * from the wallpaper and little else: with one window open the gesture was gone, and the
- * 20px gutters were the whole of it. What is worth protecting was never the card, it is
- * the drag something under the finger already had a use for, so that is what is asked
- * now — and per direction, because a sideways scroller only has a use for the drags it
- * can still scroll with. One at its right-hand end keeps the drag that scrolls it back
- * and gives away the one that would take it further, which is the bargain `canPullFrom`
- * makes with a list already at its top. `data-no-pan` and a slider are the outright
- * refusals: the palette, the drawing canvas, and anything whose whole use is a sideways
- * drag that never scrolls.
- */
-function panBlockFrom(el: EventTarget | null): PanBlock {
-  const block: PanBlock = { left: false, right: false };
-  for (let node = el instanceof Element ? el : null; node; node = node.parentElement) {
-    if (node.hasAttribute('data-no-pan') || isSlider(node)) return PAN_BLOCKED;
-    // getComputedStyle is the expensive half, so only ask it about elements that have
-    // somewhere to scroll in the first place.
-    if (node.scrollWidth > node.clientWidth + 1) {
-      const overflow = getComputedStyle(node).overflowX;
-      if (overflow === 'auto' || overflow === 'scroll') {
-        // Distance from each end, not which side of zero it sits on: a right-to-left
-        // scroller counts down from 0 rather than up from it.
-        const at = Math.abs(node.scrollLeft);
-        // Dragging right scrolls a scroller back towards its start, so it is the one
-        // with something still behind it that keeps that drag.
-        if (at > 1) block.right = true;
-        if (at < node.scrollWidth - node.clientWidth - 1) block.left = true;
-        if (block.left && block.right) return PAN_BLOCKED;
-      }
-    }
-  }
-  return block;
-}
-
-/** A control a sideways drag is already the way of using, scroller or not. */
-function isSlider(node: Element): boolean {
-  if (node.getAttribute('role') === 'slider') return true;
-  return node.tagName === 'INPUT' && (node as HTMLInputElement).type === 'range';
-}
-
-/**
- * Whether a touch that landed on `el` is allowed to pull the shade down.
- *
- * The same shape as `panBlockFrom`, one axis over: what is refused is the one thing a
- * downward drag would otherwise have been — a scroll — and nothing else. The top band of
- * the screen *is* a card's title bar most of the time, and a shade that could not be
- * pulled from there would be a shade with nowhere to pull it from.
- *
- * And only while there is still a scroll to be had. A list already at its top — a home
- * screen with more icons than fit, scrolled back up — has nothing left to give a
- * downward drag, so the drag is the shade's: the same bargain every phone makes with
- * pull-to-refresh, and without it a screenful of icons is a screen with no shade.
- */
-function canPullFrom(el: EventTarget | null): boolean {
-  for (let node = el instanceof Element ? el : null; node; node = node.parentElement) {
-    if (node.hasAttribute('data-no-pan')) return false;
-    // `scrollTop` first: it is a read, where `getComputedStyle` is a style resolution,
-    // and at the top of the scroll the answer is the same either way.
-    if (node.scrollTop > 0 && node.scrollHeight > node.clientHeight + 1) {
-      const overflow = getComputedStyle(node).overflowY;
-      if (overflow === 'auto' || overflow === 'scroll') return false;
-    }
-  }
-  return true;
-}
-
-/**
- * Whether a touch that landed on `el` is allowed to raise the palette sheet: `canPullFrom`
- * the other way up. A scroller with anything left below it keeps the upward drag, since
- * that drag is how it gets there; one already at its bottom has nothing left to give it.
- */
-function canRaiseFrom(el: EventTarget | null): boolean {
-  for (let node = el instanceof Element ? el : null; node; node = node.parentElement) {
-    if (node.hasAttribute('data-no-pan')) return false;
-    if (node.scrollTop < node.scrollHeight - node.clientHeight - 1) {
-      const overflow = getComputedStyle(node).overflowY;
-      if (overflow === 'auto' || overflow === 'scroll') return false;
-    }
-  }
-  return true;
 }
 
 /** Whether a touch landed on the open shade or the backdrop around it. */

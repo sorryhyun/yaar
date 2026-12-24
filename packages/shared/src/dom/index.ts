@@ -10,3 +10,6 @@
  */
 export { inlineFormState } from './form-state.js';
 export { scrubForXml } from './xml-scrub.js';
+export { editableHoldsText } from './editable.js';
+export * from './touch-drag.js';
+export * from './text-range.js';

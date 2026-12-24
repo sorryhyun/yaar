@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeEach, afterEach, jest } from 'bun:test';
 import { render, cleanup, act, fireEvent, screen } from '@testing-library/react';
 import { useDesktopStore } from '@/store';
-import { LONG_PRESS_MS, PhoneTextSelection } from '@/components/desktop/PhoneTextSelection';
+import { PhoneTextSelection } from '@/components/desktop/PhoneTextSelection';
 import {
   getTextSelection,
   clearTextSelection,
@@ -17,6 +17,7 @@ import {
   selectionText,
 } from '@/lib/textSelection';
 import { APP_MSG } from '@yaar/shared';
+import { LONG_PRESS_MS } from '@yaar/shared/dom';
 import { WINDOW_ID_DATA_ATTR } from '@/constants/layout';
 
 /** See `PhoneGestures.test.tsx`: a plain Event carrying the touch lists is enough. */
