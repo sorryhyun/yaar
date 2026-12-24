@@ -18,6 +18,7 @@ import {
 } from './helpers.js';
 import { namesInlinableUri, inlineUriContent } from './inline-content.js';
 import { parseComponentLayout } from './component-layout.js';
+import { parseTableContent, TABLE_SHAPE } from './table-content.js';
 
 /** Why `renderer` cannot take `operation`, and what it would have taken. */
 function refusal(renderer: string, operation: ContentUpdateOperation): string {
@@ -26,10 +27,9 @@ function refusal(renderer: string, operation: ContentUpdateOperation): string {
     return 'position must be a number for insertAt.';
   }
   if (renderer === 'table') {
-    const shape = '{ headers: string[], rows: string[][] } — every cell a string';
     return op === 'replace'
-      ? `A table window's content must be ${shape}.`
-      : `Operation "${op}" does not apply to a table window — use "replace" with the full ${shape}.`;
+      ? `A table window's content must be ${TABLE_SHAPE}.`
+      : `Operation "${op}" does not apply to a table window — use "replace" with the full ${TABLE_SHAPE}.`;
   }
   if (renderer === 'iframe') {
     return op === 'replace'
@@ -82,6 +82,13 @@ export async function handleUpdate(
           'full layout { components: [...] }.',
       );
     }
+  }
+
+  // Cells become text as they do in `create`. Content that is no table goes on as it is: the
+  // reducer below refuses it, and `refusal` words that for the operation.
+  if (renderer === 'table') {
+    const result = parseTableContent(data);
+    if (result.ok) data = result.table;
   }
 
   let operation: ContentUpdateOperation;

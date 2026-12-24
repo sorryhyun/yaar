@@ -99,10 +99,10 @@ describe('the update verb', () => {
 
     const replace = await update(reg, {
       operation: 'replace',
-      content: { headers: ['A'], rows: [[1]] },
+      content: { headers: ['A'], rows: [[{ nested: 1 }]] },
     });
     expect(replace.result.isError).toBe(true);
-    expect(JSON.stringify(replace.result.content)).toContain('every cell a string');
+    expect(JSON.stringify(replace.result.content)).toContain('cells are strings');
     expect(snapshotContent(reg)?.data).toEqual(TABLE);
   });
 
@@ -111,6 +111,28 @@ describe('the update verb', () => {
     const { result } = await update(reg, { operation: 'insertAt', position: 'end', content: 'x' });
     expect(result.isError).toBe(true);
     expect(snapshotContent(reg)?.data).toBe('body');
+  });
+
+  it('takes the cells a create takes, as text', async () => {
+    const reg = registryWith('table', TABLE);
+    const { result } = await update(reg, {
+      operation: 'replace',
+      content: {
+        headers: ['n', 2026],
+        rows: [
+          [1.5, true],
+          [null, 'x'],
+        ],
+      },
+    });
+    expect(result.isError ?? false).toBe(false);
+    expect(snapshotContent(reg)?.data).toEqual({
+      headers: ['n', '2026'],
+      rows: [
+        ['1.5', 'true'],
+        ['', 'x'],
+      ],
+    });
   });
 
   it('still takes the table payloads that work', async () => {

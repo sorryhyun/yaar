@@ -27,6 +27,7 @@ import { readSettings } from '../../storage/settings.js';
 import { APPS_DIR, resolveAppDir } from '../apps/roots.js';
 import { appOriginMarks } from './origin-marks.js';
 import { parseComponentLayout } from './component-layout.js';
+import { parseTableContent } from './table-content.js';
 import { grantsFromPayload, mayDelegateGrants, undelegatedUris } from './delegated-grants.js';
 import { namesInlinableUri, inlineUriContent } from './inline-content.js';
 import type { PermissionEntry } from '../../http/access.js';
@@ -253,6 +254,12 @@ export async function handleCreate(
     const inlined = await inlineUriContent(renderer, data);
     if (!inlined.ok) return error(inlined.message);
     data = inlined.data;
+  }
+
+  if (renderer === 'table') {
+    const result = parseTableContent(data);
+    if (!result.ok) return error(result.message);
+    data = result.table;
   }
 
   const appMeta = appId ? await getAppMeta(appId) : null;

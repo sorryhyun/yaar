@@ -450,7 +450,7 @@ export function registerWindowHandlers(
         },
         content: {
           description:
-            'The body. A markdown/html/text string; { headers, rows } for table; ' +
+            'The body. A markdown/html/text string; { headers, rows } for table (rows are arrays of cells); ' +
             '{ components: [...] } for component; a URL or yaar:// URI for iframe. ' +
             'For markdown, html and text a bare "yaar://storage/{path}" is read and its ' +
             'text becomes the content — a snapshot taken now, not a live view, so a later ' +
