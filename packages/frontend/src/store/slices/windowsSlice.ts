@@ -8,8 +8,8 @@
 import type { SliceCreator, DesktopStore } from '../types';
 import type { WindowModel } from '@/types/state';
 import type { WindowAction, WindowCreateAction, WindowBounds } from '@yaar/shared';
-import { fitWindowBounds, isContentUpdateOperationValid, isWindowContentData } from '@yaar/shared';
-import { emptyContentByRenderer, findWindowKeyBySuffix, toWindowKey } from '../helpers';
+import { applyContentUpdate, fitWindowBounds } from '@yaar/shared';
+import { findWindowKeyBySuffix, toWindowKey } from '../helpers';
 import { notifyIframeClose } from '../iframe-bridge';
 import { DEFAULT_MONITOR_ID } from '@yaar/shared';
 import {
@@ -329,60 +329,16 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
       )
         break;
       if (win) {
-        const targetRenderer = action.renderer ?? win.content.renderer;
-        const operation = action.operation;
-
-        const operationValid = isContentUpdateOperationValid(targetRenderer, operation);
-
-        const applyReplace = (data: unknown) => {
-          win.content.data = data;
-        };
-
-        const applyStringUpdate = (data: string) => {
-          const currentData = typeof win.content.data === 'string' ? win.content.data : '';
-          switch (operation.op) {
-            case 'append':
-              win.content.data = currentData + data;
-              break;
-            case 'prepend':
-              win.content.data = data + currentData;
-              break;
-            case 'insertAt': {
-              const pos = operation.position;
-              win.content.data = currentData.slice(0, pos) + data + currentData.slice(pos);
-              break;
-            }
-            case 'replace':
-              applyReplace(data);
-              break;
-            case 'clear':
-              win.content.data = '';
-              break;
-          }
-        };
-
-        if (operationValid) {
-          if (operation.op === 'clear') {
-            win.content.data = emptyContentByRenderer(targetRenderer);
-          } else if (operation.op === 'replace') {
-            applyReplace(operation.data);
-          } else if (typeof operation.data === 'string') {
-            applyStringUpdate(operation.data);
-          }
-        } else {
+        const content = applyContentUpdate(win.content, action);
+        if (!content) {
           console.warn('[window.updateContent] invalid operation for renderer', {
             windowId: key,
-            renderer: targetRenderer,
-            operation,
+            renderer: action.renderer ?? win.content.renderer,
+            operation: action.operation,
           });
-          if ('data' in operation && isWindowContentData(targetRenderer, operation.data)) {
-            applyReplace(operation.data);
-          }
+          break;
         }
-
-        if (action.renderer && isWindowContentData(targetRenderer, win.content.data)) {
-          win.content.renderer = targetRenderer;
-        }
+        win.content = content;
         markWindowChanged(state, key);
         if (reqId && win.locked) {
           state.pendingFeedback.push({

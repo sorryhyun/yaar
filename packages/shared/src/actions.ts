@@ -642,6 +642,8 @@ export interface IframeContentData {
   sandbox?: string;
 }
 
+const TEXT_RENDERERS: readonly string[] = ['markdown', 'html', 'text'];
+
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
 
@@ -696,10 +698,10 @@ export function isContentUpdateOperationValid(
   switch (operation.op) {
     case 'append':
     case 'prepend':
-      return ['markdown', 'html', 'text'].includes(renderer) && typeof operation.data === 'string';
+      return TEXT_RENDERERS.includes(renderer) && typeof operation.data === 'string';
     case 'insertAt':
       return (
-        ['markdown', 'html', 'text'].includes(renderer) &&
+        TEXT_RENDERERS.includes(renderer) &&
         typeof operation.data === 'string' &&
         Number.isFinite(operation.position)
       );
@@ -712,37 +714,68 @@ export function isContentUpdateOperationValid(
   }
 }
 
-/**
- * Apply a content update operation to existing data.
- * Shared between live window state tracking and session restore.
- */
-export function applyContentOperation(
-  currentData: unknown,
-  operation: ContentUpdateOperation,
-): unknown {
-  switch (operation.op) {
-    case 'replace':
-      return operation.data;
-    case 'append':
-      if (typeof currentData === 'string' && typeof operation.data === 'string') {
-        return currentData + operation.data;
-      }
-      return operation.data;
-    case 'prepend':
-      if (typeof currentData === 'string' && typeof operation.data === 'string') {
-        return operation.data + currentData;
-      }
-      return operation.data;
-    case 'insertAt': {
-      if (typeof currentData === 'string' && typeof operation.data === 'string') {
-        const pos = operation.position;
-        return currentData.slice(0, pos) + operation.data + currentData.slice(pos);
-      }
-      return currentData;
-    }
-    case 'clear':
+/** What `clear` leaves behind: always data the renderer itself accepts. */
+function emptyContent(renderer: string): unknown {
+  if (TEXT_RENDERERS.includes(renderer)) return '';
+  switch (renderer) {
+    case 'table':
+      return { headers: [], rows: [] } satisfies TableContentData;
+    case 'component':
+      return { components: [] } satisfies ComponentLayout;
+    case 'iframe':
       return '';
     default:
-      return currentData;
+      return null;
+  }
+}
+
+/**
+ * The content a `window.updateContent` leaves a window with, or `null` when the renderer
+ * cannot take the operation — in which case the window keeps what it has, renderer included.
+ *
+ * The only implementation, because both ends hold a copy of the content and the server's
+ * replaces the client's on every resync. When each had its own rules they disagreed about
+ * tables, so a window that looked fine turned into "Invalid table data" on reconnect.
+ *
+ * Whatever comes back is valid for the renderer it names. That is why the operation is
+ * judged against the renderer being switched *to*, and why a refused operation does not
+ * switch it.
+ */
+export function applyContentUpdate(
+  current: WindowContent,
+  {
+    operation,
+    renderer = current.renderer,
+  }: Pick<WindowUpdateContentAction, 'operation' | 'renderer'>,
+): WindowContent | null {
+  if (!isContentUpdateOperationValid(renderer, operation)) {
+    // Structured content cannot be added to, so a whole new value sent as an `append` can
+    // only mean "show this". Not for text: there any string is a whole value, and an
+    // `insertAt` with a bad position would erase the document it meant to add to.
+    if (
+      'data' in operation &&
+      !TEXT_RENDERERS.includes(renderer) &&
+      isWindowContentData(renderer, operation.data)
+    ) {
+      return { renderer, data: operation.data };
+    }
+    return null;
+  }
+
+  if (operation.op === 'clear') return { renderer, data: emptyContent(renderer) };
+  if (operation.op === 'replace') return { renderer, data: operation.data };
+
+  const added = operation.data as string;
+  const text = typeof current.data === 'string' ? current.data : '';
+  switch (operation.op) {
+    case 'append':
+      return { renderer, data: text + added };
+    case 'prepend':
+      return { renderer, data: added + text };
+    case 'insertAt':
+      return {
+        renderer,
+        data: text.slice(0, operation.position) + added + text.slice(operation.position),
+      };
   }
 }

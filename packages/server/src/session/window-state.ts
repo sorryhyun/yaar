@@ -10,7 +10,7 @@
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { OSAction, WindowState, AppProtocolRequest, UserInteraction } from '@yaar/shared';
-import { applyContentOperation, DEFAULT_MONITOR_ID } from '@yaar/shared';
+import { applyContentUpdate, DEFAULT_MONITOR_ID } from '@yaar/shared';
 import { getMonitorId } from '../agents/agent-context.js';
 import type { PermissionEntry } from '../http/access.js';
 import type { PreviewFaultRule } from '../features/window/preview-faults.js';
@@ -494,10 +494,7 @@ export class WindowStateRegistry {
 
       case 'window.updateContent':
         this.mutateWindow(action.windowId, monitorId, (win) => {
-          win.content.data = applyContentOperation(win.content.data ?? '', action.operation);
-          if (action.renderer) {
-            win.content.renderer = action.renderer;
-          }
+          win.content = applyContentUpdate(win.content, action) ?? win.content;
         });
         break;
 

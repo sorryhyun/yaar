@@ -4,7 +4,7 @@ Shared types between frontend and server.
 
 ## Exports
 
-- `actions.ts` - OS Actions DSL (includes `WindowState` with `appProtocol?: boolean`), plus the runtime validation helpers `isWindowContentData` / `isContentUpdateOperationValid` / `applyContentOperation`
+- `actions.ts` - OS Actions DSL (includes `WindowState` with `appProtocol?: boolean`), plus the runtime validation helpers `isWindowContentData` / `isContentUpdateOperationValid` and `applyContentUpdate`, the one `window.updateContent` reducer (server registry and frontend store both call it)
 - `events/` - WebSocket event types, split by concern: `routing.ts` (`ClientEventType`/`ServerEventType` constants and the queue-bypass predicates, holding no interfaces so the other two can share it), `client.ts` (Client→Server interfaces + union), `server.ts` (Server→Client interfaces + union). `index.ts` re-exports all three
 - `component-types.ts` - The Zod-free half of the Component DSL: enum value lists (`GAP_VALUES`, `BUTTON_VARIANTS`, …), the narrow renderer-facing types, `isComponent`. This is what the barrel exports.
 - `components.ts` - The Zod half: `componentSchema`, `componentLayoutSchema`, `displayContentSchema`, and the inferred `ComponentLayout` / `DisplayContent`

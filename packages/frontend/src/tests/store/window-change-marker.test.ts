@@ -51,6 +51,19 @@ describe('window change marker', () => {
     expect(win('a').unseenChange).toBeFalsy();
   });
 
+  it('leaves the window alone when its renderer cannot take the update', () => {
+    create('a');
+    create('b');
+    useDesktopStore.getState().applyAction({
+      type: 'window.updateContent',
+      windowId: key('a'),
+      operation: { op: 'append', data: { not: 'text' } },
+    });
+    expect(win('a').content).toEqual({ renderer: 'markdown', data: 'hello' });
+    expect(win('a').changeNonce).toBeUndefined();
+    expect(win('a').unseenChange).toBeFalsy();
+  });
+
   it('badges a focused window that is minimized', () => {
     create('a');
     useDesktopStore.getState().applyAction({ type: 'window.minimize', windowId: key('a') });

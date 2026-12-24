@@ -91,26 +91,6 @@ export function monitorOfWindowId(
 }
 
 /**
- * Get empty content data for a given renderer type.
- */
-export function emptyContentByRenderer(renderer: string): unknown {
-  switch (renderer) {
-    case 'markdown':
-    case 'html':
-    case 'text':
-      return '';
-    case 'table':
-      return { headers: [], rows: [] };
-    case 'component':
-      return '';
-    case 'iframe':
-      return '';
-    default:
-      return null;
-  }
-}
-
-/**
  * Factory for consume-queue actions. Reads all items from an array state key,
  * clears it, and returns them. Avoids unnecessary state updates when empty.
  */

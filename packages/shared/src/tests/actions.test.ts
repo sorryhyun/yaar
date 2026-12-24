@@ -2,6 +2,7 @@ import { describe, it, expect } from 'bun:test';
 import {
   isWindowContentData,
   isContentUpdateOperationValid,
+  applyContentUpdate,
   cascadeWindowBounds,
   nextCascadeBounds,
   fitWindowBounds,
@@ -211,5 +212,67 @@ describe('fitWindowBounds', () => {
   it('returns the bounds unchanged for an empty area', () => {
     const b = { x: 10, y: 10, w: 400, h: 300 };
     expect(fitWindowBounds(b, { x: 0, y: 0, w: 0, h: 0 })).toEqual(b);
+  });
+});
+
+describe('applyContentUpdate', () => {
+  const table = { renderer: 'table', data: { headers: ['A'], rows: [['1']] } };
+  const doc = { renderer: 'markdown', data: 'body' };
+
+  it('edits text in place', () => {
+    const apply = (operation: Parameters<typeof applyContentUpdate>[1]['operation']) =>
+      applyContentUpdate(doc, { operation })?.data;
+    expect(apply({ op: 'append', data: '!' })).toBe('body!');
+    expect(apply({ op: 'prepend', data: '# ' })).toBe('# body');
+    expect(apply({ op: 'insertAt', position: 2, data: '-' })).toBe('bo-dy');
+    expect(apply({ op: 'replace', data: 'new' })).toBe('new');
+  });
+
+  it('clears to data the renderer itself accepts', () => {
+    for (const renderer of ['markdown', 'html', 'text', 'table', 'component', 'iframe']) {
+      const cleared = applyContentUpdate(
+        { renderer, data: undefined },
+        { operation: { op: 'clear' } },
+      );
+      expect(isWindowContentData(renderer, cleared?.data)).toBe(true);
+    }
+    expect(applyContentUpdate(table, { operation: { op: 'clear' } })).toEqual({
+      renderer: 'table',
+      data: { headers: [], rows: [] },
+    });
+  });
+
+  it('refuses what the renderer cannot take', () => {
+    expect(applyContentUpdate(table, { operation: { op: 'append', data: 'x' } })).toBeNull();
+    expect(applyContentUpdate(table, { operation: { op: 'replace', data: 'x' } })).toBeNull();
+    expect(applyContentUpdate(doc, { operation: { op: 'append', data: { a: 1 } } })).toBeNull();
+  });
+
+  it('takes a whole table sent as an append for a replacement', () => {
+    const next = { headers: ['B'], rows: [['2']] };
+    expect(applyContentUpdate(table, { operation: { op: 'append', data: next } })).toEqual({
+      renderer: 'table',
+      data: next,
+    });
+  });
+
+  it('refuses a bad insertAt position rather than erasing the document', () => {
+    expect(
+      applyContentUpdate(doc, { operation: { op: 'insertAt', position: NaN, data: 'x' } }),
+    ).toBeNull();
+  });
+
+  it('judges the operation against the renderer being switched to', () => {
+    expect(
+      applyContentUpdate(table, { renderer: 'text', operation: { op: 'append', data: 'x' } }),
+    ).toEqual({ renderer: 'text', data: 'x' });
+    expect(applyContentUpdate(doc, { renderer: 'component', operation: { op: 'clear' } })).toEqual({
+      renderer: 'component',
+      data: { components: [] },
+    });
+    // Refused whole: a switched renderer over the old data is the broken table again.
+    expect(
+      applyContentUpdate(doc, { renderer: 'table', operation: { op: 'append', data: 'x' } }),
+    ).toBeNull();
   });
 });

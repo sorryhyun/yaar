@@ -179,9 +179,13 @@ Incrementally update window content with a diff operation.
 | `'prepend'` | `data: unknown` | markdown, html, text | Prepend text to content (requires string data) |
 | `'insertAt'` | `data: unknown`, `position: number` | markdown, html, text | Insert text at character position (requires string data) |
 | `'replace'` | `data: unknown` | all | Replace entire content data |
-| `'clear'` | — | all | Reset content to empty |
+| `'clear'` | — | all | Reset content to the renderer's empty value (`''`, `{ headers: [], rows: [] }`, `{ components: [] }`) |
 
-Lock-protected.
+Lock-protected. The server registry and the frontend store apply it with one function,
+`applyContentUpdate` (`packages/shared/src/actions.ts`): an operation the target renderer cannot
+take leaves the window unchanged, renderer included, and the `update` verb returns an error for it.
+The one exception: a complete value sent as `append`/`prepend`/`insertAt` to a non-text renderer
+replaces the content.
 
 ### `window.lock`
 
@@ -684,7 +688,7 @@ Narrow an `OSAction` by discriminating on `type` directly (`action.type.startsWi
 |----------|---------|
 | `isWindowContentData(renderer, value)` | Validates data matches the renderer type (dispatches to the internal table / iframe / component shape checks) |
 | `isContentUpdateOperationValid(renderer, op)` | Validates an update operation is legal for the renderer |
-| `applyContentOperation(currentData, op)` | Applies a content update operation to existing data (shared by live window state and session restore) |
+| `applyContentUpdate(content, { operation, renderer })` | The content an update leaves a window with, or `null` when the renderer cannot take it (shared by the server registry, session restore and the frontend store) |
 
 ---
 

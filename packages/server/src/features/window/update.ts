@@ -2,7 +2,11 @@
  * Window content update logic.
  */
 
-import type { ContentUpdateOperation } from '@yaar/shared';
+import {
+  applyContentUpdate,
+  isContentUpdateOperationValid,
+  type ContentUpdateOperation,
+} from '@yaar/shared';
 import { ok, error, type VerbResult } from '../../lib/verb-result.js';
 import type { WindowStateRegistry } from '../../session/window-state.js';
 import { getAgentId } from '../../agents/agent-context.js';
@@ -14,6 +18,26 @@ import {
 } from './helpers.js';
 import { namesInlinableUri, inlineUriContent } from './inline-content.js';
 import { parseComponentLayout } from './component-layout.js';
+
+/** Why `renderer` cannot take `operation`, and what it would have taken. */
+function refusal(renderer: string, operation: ContentUpdateOperation): string {
+  const { op } = operation;
+  if (op === 'insertAt' && !Number.isFinite(operation.position)) {
+    return 'position must be a number for insertAt.';
+  }
+  if (renderer === 'table') {
+    const shape = '{ headers: string[], rows: string[][] } — every cell a string';
+    return op === 'replace'
+      ? `A table window's content must be ${shape}.`
+      : `Operation "${op}" does not apply to a table window — use "replace" with the full ${shape}.`;
+  }
+  if (renderer === 'iframe') {
+    return op === 'replace'
+      ? "An iframe window's content must be a URL string or { url }."
+      : `Operation "${op}" does not apply to an iframe window — use "replace" with a URL.`;
+  }
+  return `Operation "${op}" on a ${renderer} window needs "content" to be a string.`;
+}
 
 /** Handle window content updates (append, prepend, replace, insertAt, clear). */
 export async function handleUpdate(
@@ -37,8 +61,8 @@ export async function handleUpdate(
   // file must not append the pointer's own text to a window (inline-content.ts). The
   // renderer is whatever this call sets it to, or, when it sets none, the one the window
   // is already displaying.
-  const renderer =
-    (payload.renderer as string | undefined) ?? windowState.getWindow(windowId)?.content.renderer;
+  const current = windowState.getWindow(windowId)?.content;
+  const renderer = (payload.renderer as string | undefined) ?? current?.renderer;
   if (namesInlinableUri(renderer, data)) {
     const inlined = await inlineUriContent(renderer as string, data);
     if (!inlined.ok) return error(inlined.message);
@@ -89,9 +113,19 @@ export async function handleUpdate(
     renderer: payload.renderer as string | undefined,
   };
 
-  // Not awaited: the lock, the only reason the frontend would refuse this, was checked
-  // above (see emitWindowAction).
+  // Asked of the reducer both ends run, so an update is refused here exactly when it would
+  // have been dropped there — and the agent hears about it instead of being told "ok".
+  let note = '';
+  if (current && renderer) {
+    if (!applyContentUpdate(current, osAction)) return error(refusal(renderer, operation));
+    if (!isContentUpdateOperationValid(renderer, operation)) {
+      note = ` — a ${renderer} window cannot be added to, so the content was replaced`;
+    }
+  }
+
+  // Not awaited: the lock and the operation, the only reasons the frontend would refuse
+  // this, were checked above (see emitWindowAction).
   emitWindowAction(osAction, agentId);
 
-  return ok(`Updated window "${formatWindowRef(windowId)}" (${opType})`);
+  return ok(`Updated window "${formatWindowRef(windowId)}" (${opType})${note}`);
 }

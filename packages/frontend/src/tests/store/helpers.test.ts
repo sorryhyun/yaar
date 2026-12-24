@@ -13,7 +13,6 @@ import {
   findWindowKeyBySuffix,
   resolveWindowKey,
   monitorOfWindowId,
-  emptyContentByRenderer,
 } from '@/store/helpers';
 
 describe('generateId', () => {
@@ -126,23 +125,5 @@ describe('monitorOfWindowId', () => {
   it('an unscoped id whose own entry has no monitorId, and no suffix match exists, is undefined', () => {
     const windows = { notes: {} };
     expect(monitorOfWindowId(windows, 'notes')).toBeUndefined();
-  });
-});
-
-describe('emptyContentByRenderer', () => {
-  it('is an empty string for text-shaped renderers', () => {
-    expect(emptyContentByRenderer('markdown')).toBe('');
-    expect(emptyContentByRenderer('html')).toBe('');
-    expect(emptyContentByRenderer('text')).toBe('');
-    expect(emptyContentByRenderer('component')).toBe('');
-    expect(emptyContentByRenderer('iframe')).toBe('');
-  });
-
-  it('is an empty table shape for the table renderer', () => {
-    expect(emptyContentByRenderer('table')).toEqual({ headers: [], rows: [] });
-  });
-
-  it('is null for anything unrecognized', () => {
-    expect(emptyContentByRenderer('nonsense')).toBeNull();
   });
 });
