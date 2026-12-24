@@ -37,7 +37,7 @@ export function useMentions(
   setInput: (value: string) => void,
   textareaRef: RefObject<HTMLTextAreaElement | null>,
 ): Mentions {
-  const [index, setIndex] = useState(0);
+  const [selected, setSelected] = useState(0);
   // Flattened to strings so `useShallow` can compare it: the `windows` map itself gets a
   // new identity on every mousemove of a window drag, and the palette is too big to
   // re-render at pointer rate for a list that only changes when an app opens or closes.
@@ -67,10 +67,13 @@ export function useMentions(
     );
   }, [query, appWindows]);
 
+  // The list shortens without a keystroke when an app window closes under the open dropdown.
+  const index = Math.max(0, Math.min(selected, matches.length - 1));
+
   const select = useCallback(
     (appId: string) => {
       setInput(`@${appId} `);
-      setIndex(0);
+      setSelected(0);
       textareaRef.current?.focus();
     },
     [setInput, textareaRef],
@@ -81,12 +84,12 @@ export function useMentions(
       if (matches.length === 0) return false;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setIndex((i) => (i + 1) % matches.length);
+        setSelected((index + 1) % matches.length);
         return true;
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setIndex((i) => (i - 1 + matches.length) % matches.length);
+        setSelected((index - 1 + matches.length) % matches.length);
         return true;
       }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
@@ -104,5 +107,5 @@ export function useMentions(
     [matches, index, select, setInput],
   );
 
-  return { matches, index, setIndex, select, handleKey };
+  return { matches, index, setIndex: setSelected, select, handleKey };
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, mock } from 'bun:test';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { useDesktopStore } from '@/store';
 
 const sent: string[] = [];
@@ -69,6 +69,20 @@ describe('CommandPalette @mention', () => {
     expect([option('memo'), option('storage')]).toEqual(['true', 'false']);
     fireEvent.keyDown(textarea, { key: 'ArrowUp' });
     expect([option('memo'), option('storage')]).toEqual(['false', 'true']);
+  });
+
+  it('stays on a match when the selected app closes under the open dropdown', () => {
+    render(<CommandPalette />);
+    const textarea = type('@');
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    expect(option('storage')).toBe('true');
+
+    act(() =>
+      useDesktopStore.setState({ windows: { w1: appWindow('w1', 'memo', 'Memo') } as never }),
+    );
+    expect(option('memo')).toBe('true');
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(textarea.value).toBe('@memo ');
   });
 
   it('completes on Enter instead of sending, then sends to that app', () => {
