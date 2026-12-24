@@ -40,7 +40,7 @@ import type {
   CliEntry,
   Monitor,
 } from '@/types/state';
-import type { OSAction, DesktopShortcut, ActiveAgentSnapshot } from '@yaar/shared';
+import type { DeliveredAction, DesktopShortcut, ActiveAgentSnapshot } from '@yaar/shared';
 
 // Re-export for convenience
 export type {
@@ -94,14 +94,14 @@ export type DesktopStore = WindowsSlice &
     setShortcuts: (shortcuts: DesktopShortcut[]) => void;
     setAppKeybindings: (keybindings: Record<string, string[]>) => void;
     bumpAppsVersion: () => void;
-    applyAction: (action: OSAction) => void;
-    applyActions: (actions: OSAction[]) => void;
+    applyAction: (action: DeliveredAction) => void;
+    applyActions: (actions: DeliveredAction[]) => void;
     /**
      * Converge on the server's answer to "what is actually here" — including, crucially,
      * what is *not*. See `applySnapshot` in `desktop.ts`.
      */
     applySnapshot: (
-      actions: OSAction[],
+      actions: DeliveredAction[],
       agents: ActiveAgentSnapshot[],
       sharedWindows?: string[],
     ) => void;

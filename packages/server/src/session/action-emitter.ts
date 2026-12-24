@@ -17,6 +17,7 @@
 import { EventEmitter } from 'events';
 import {
   ServerEventType,
+  type DeliveredAction,
   type OSAction,
   type DialogConfirmAction,
   type DialogCloseAction,
@@ -367,7 +368,12 @@ class ActionEmitter extends EventEmitter<ActionEmitterChannels> {
    * them may sit on a monitor the deploying iframe is not on. This is not the guess
    * `resolveWindowMonitor` refuses; it is the registry's own answer.
    */
-  emitAction(action: OSAction, sessionId?: string, agentId?: string, monitorId?: string): void {
+  emitAction(
+    action: DeliveredAction,
+    sessionId?: string,
+    agentId?: string,
+    monitorId?: string,
+  ): void {
     const sid = this.resolveSessionId(sessionId);
     if (!sid) {
       reportUnaddressed(`action ${action.type}`);
@@ -415,7 +421,7 @@ class ActionEmitter extends EventEmitter<ActionEmitterChannels> {
       log.info('dropping action from interrupted agent', { action: action.type, agentId });
       return Promise.resolve({ ok: false, reason: 'cancelled' });
     }
-    const actionWithAgent = agentId ? { ...action, agentId } : action;
+    const actionWithAgent: DeliveredAction = agentId ? { ...action, agentId } : action;
 
     return this.renderRequests.ask({
       sessionId: currentSessionId,

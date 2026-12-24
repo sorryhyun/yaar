@@ -630,6 +630,33 @@ export type OSAction =
   | AppAction
   | DesktopAction;
 
+/**
+ * What delivery adds to an action. No agent writes these: `agentId` and `requestId` go on
+ * as the server sends it, `monitorId` as either end files it under the desktop whose event
+ * carried it.
+ */
+export interface ActionDeliveryStamp {
+  /** The emitting agent's role. What a window lock is checked against. */
+  agentId?: string;
+  /** Set when a tool call is waiting for this action to be answered. */
+  requestId?: string;
+  /** Only where the action does not already say: a notification, an unscoped window id. */
+  monitorId?: string;
+}
+
+/**
+ * An action on its way to a desktop, stamps included. An intersection rather than a wrapper
+ * because the stamps travel on the action itself, and so that `type` still narrows it —
+ * including the few actions that declare one of these fields as their own.
+ */
+export type DeliveredAction<A extends OSAction = OSAction> = A & ActionDeliveryStamp;
+
+export function isWindowAction<A extends OSAction>(
+  action: A,
+): action is Extract<A, { type: `window.${string}` }> {
+  return action.type.startsWith('window.');
+}
+
 // ============ Runtime Validation Helpers ============
 
 export interface TableContentData {

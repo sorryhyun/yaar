@@ -20,7 +20,7 @@
  * it needs a listener installed at construction, not just a row in this map.
  */
 
-import type { AppProtocolRequest, OSAction, ServerEvent } from '@yaar/shared';
+import type { AppProtocolRequest, DeliveredAction, ServerEvent } from '@yaar/shared';
 
 /**
  * An event addressed to one session, for `LiveSession` to broadcast.
@@ -50,7 +50,7 @@ export interface SessionScopedEvent {
  * and a non-window action has no monitor. A *destination* is not optional.
  */
 export interface ActionEvent {
-  action: OSAction;
+  action: DeliveredAction;
   sessionId: string;
   requestId?: string;
   agentId?: string;

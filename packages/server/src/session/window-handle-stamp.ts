@@ -33,7 +33,7 @@
  * `undefined` and falls back to itself rather than guessing a monitor.
  */
 
-import type { OSAction } from '@yaar/shared';
+import type { DeliveredAction, OSAction } from '@yaar/shared';
 
 /**
  * Raw window id + the acting monitor → the scoped handle, or `undefined`/the id itself
@@ -85,15 +85,15 @@ export function windowHandleFor(
  * stamping is not needlessly copied.
  */
 export function stampWindowHandle(
-  action: OSAction,
+  action: DeliveredAction,
   handle: string | undefined,
   requestId?: string,
-): OSAction {
+): DeliveredAction {
   const raw = actionWindowId(action);
   const patch = {
     ...(handle && handle !== raw ? { windowId: handle } : {}),
     ...(requestId ? { requestId } : {}),
   };
   if (Object.keys(patch).length === 0) return action;
-  return { ...action, ...patch } as OSAction;
+  return { ...action, ...patch };
 }

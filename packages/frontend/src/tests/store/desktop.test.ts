@@ -1,7 +1,8 @@
 /**
  * Comprehensive tests for desktop store.
  */
-import { describe, it, expect, beforeEach } from 'bun:test';
+import { describe, it, expect, beforeEach, spyOn } from 'bun:test';
+import type { OSAction } from '@yaar/shared';
 import { useDesktopStore } from '../../store/desktop';
 import { ACTIVITY_LOG_LIMIT } from '../../store/slices/debugSlice';
 import {
@@ -358,6 +359,23 @@ describe('Desktop Store', () => {
       // Replaced, not dismissed: the agent is not told the user closed it.
       expect(useDesktopStore.getState().pendingInteractions).toHaveLength(interactionsBefore);
     });
+  });
+
+  it('only warns about an action type it does not know, and applies the rest', () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      useDesktopStore
+        .getState()
+        .applyActions([
+          { type: 'desktop.fromTheFuture' } as unknown as OSAction,
+          { type: 'window.fromTheFuture', windowId: '0/w1' } as unknown as OSAction,
+          { type: 'toast.show', id: 'after', message: 'still applied' },
+        ]);
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(useDesktopStore.getState().toasts.after).toBeDefined();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   describe('resetDesktop', () => {

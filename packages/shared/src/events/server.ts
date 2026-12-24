@@ -2,7 +2,7 @@
  * Server → Client WebSocket event interfaces and the discriminated union over them.
  */
 
-import type { CapabilityLine, OSAction, PermissionOptions } from '../actions.js';
+import type { CapabilityLine, DeliveredAction, PermissionOptions } from '../actions.js';
 import type { AgentKind } from '../agent-kind.js';
 import type { AppProtocolRequest } from '../app-protocol.js';
 import { ServerEventType } from './routing.js';
@@ -11,7 +11,7 @@ import { ServerEventType } from './routing.js';
 
 export interface ActionsEvent {
   type: typeof ServerEventType.ACTIONS;
-  actions: OSAction[];
+  actions: DeliveredAction[];
   agentId?: string;
   monitorId?: string;
 }
@@ -366,7 +366,7 @@ export interface ActiveAgentSnapshot {
  */
 export interface SnapshotEvent {
   type: typeof ServerEventType.SNAPSHOT;
-  actions: OSAction[];
+  actions: DeliveredAction[];
   agents: ActiveAgentSnapshot[];
   /**
    * Windows currently shared with outside MCP clients. Replace-state like the rest: a

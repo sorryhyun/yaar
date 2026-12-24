@@ -1,13 +1,13 @@
 import type {
   ServerEvent,
-  OSAction,
+  DeliveredAction,
   AppProtocolRequest,
   RecoveryMode,
   ActiveAgentSnapshot,
   StreamFrame,
   CliEntry,
 } from '@/types';
-import { NO_AGENT_ACK, ServerEventType, SUBAGENT_TOOL_NAME } from '@/types';
+import { isWindowAction, NO_AGENT_ACK, ServerEventType, SUBAGENT_TOOL_NAME } from '@/types';
 import {
   errorStatusText,
   isSubagentTool,
@@ -16,7 +16,7 @@ import {
 } from './tool-progress-format';
 
 export interface ServerEventDispatchHandlers {
-  applyActions: (actions: OSAction[]) => void;
+  applyActions: (actions: DeliveredAction[]) => void;
   setConnectionStatus: (
     status: 'connecting' | 'connected' | 'disconnected' | 'error',
     error?: string,
@@ -90,7 +90,7 @@ export interface ServerEventDispatchHandlers {
   clearMessageStatus: (messageId: string) => void;
   clearAllMessageStatuses: () => void;
   applySnapshot: (
-    actions: OSAction[],
+    actions: DeliveredAction[],
     agents: ActiveAgentSnapshot[],
     sharedWindows?: string[],
   ) => void;
@@ -102,8 +102,8 @@ export interface ServerEventDispatchHandlers {
   decrementSubagentCount: (agentId: string) => void;
 }
 
-function extractAgentId(message: ServerEvent): string {
-  return (message as { agentId?: string }).agentId || 'default';
+function extractAgentId(message: { agentId?: string }): string {
+  return message.agentId || 'default';
 }
 
 /**
@@ -115,15 +115,14 @@ function extractAgentId(message: ServerEvent): string {
  * A `notification.show` is tagged too: a monitor keeps only its newest notification, and
  * this is how the store learns which monitor one came from.
  */
-function scopeToMonitor(monitorId: string): (action: OSAction) => OSAction {
+function scopeToMonitor(monitorId: string): (action: DeliveredAction) => DeliveredAction {
   return (action) => {
     if (action.type === 'notification.show') {
       return action.monitorId ? action : { ...action, monitorId };
     }
-    if (!action.type.startsWith('window.')) return action;
-    const a = action as OSAction & { windowId?: string; monitorId?: string };
-    if (!a.windowId || a.windowId.includes('/') || a.monitorId) return action;
-    return { ...a, monitorId } as unknown as OSAction;
+    if (!isWindowAction(action)) return action;
+    if (!action.windowId || action.windowId.includes('/') || action.monitorId) return action;
+    return { ...action, monitorId };
   };
 }
 
@@ -146,8 +145,7 @@ export function dispatchServerEvent(message: ServerEvent, handlers: ServerEventD
       // Summarize actions for CLI
       const summary = message.actions
         .map((a) => {
-          if (a.type === 'window.create')
-            return `Created window: ${(a as { title?: string }).title ?? a.windowId}`;
+          if (a.type === 'window.create') return `Created window: ${a.title ?? a.windowId}`;
           if (a.type === 'window.close') return `Closed window: ${a.windowId}`;
           if (a.type === 'window.setContent') return `Updated content: ${a.windowId}`;
           return a.type;

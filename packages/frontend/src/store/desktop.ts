@@ -11,20 +11,12 @@ import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import type { DesktopStore } from './types';
 import type {
-  OSAction,
-  WindowAction,
-  WindowCaptureAction,
+  DeliveredAction,
   DesktopShortcut,
-  DesktopCreateShortcutAction,
-  DesktopRemoveShortcutAction,
-  DesktopUpdateShortcutAction,
-  DesktopUpdateSettingsAction,
   WindowCreateAction,
   ActiveAgentSnapshot,
-  UserClipboardAction,
-  AppBadgeAction,
 } from '@yaar/shared';
-import { DEFAULT_MONITOR_ID } from '@yaar/shared';
+import { DEFAULT_MONITOR_ID, isWindowAction } from '@yaar/shared';
 // Import all slice creators
 import {
   createWindowsSlice,
@@ -50,7 +42,7 @@ import {
 } from './slices';
 
 // Import pure mutation functions for batched action processing
-import { applyWindowAction } from './slices/windowsSlice';
+import { applyWindowAction, removeWindow } from './slices/windowsSlice';
 import { toWindowKey, monitorOfWindowId } from './helpers';
 import { notifyIframeClose } from './iframe-bridge';
 import { applyNotificationAction } from './slices/notificationsSlice';
@@ -100,73 +92,108 @@ function mapAgentsToMonitors(state: DesktopStore): Map<string, string | undefine
   return placed;
 }
 
+/** Everything `asyncActionRunner` hands back rather than claims. */
+type SyncAction = Exclude<
+  DeliveredAction,
+  {
+    type:
+      'window.capture' | 'user.clipboard.read' | 'user.clipboard.write' | 'desktop.updateSettings';
+  }
+>;
+
 /**
  * The actions that reach outside the store — the DOM, the clipboard, the settings
  * endpoint — and each finish with a `set()` of their own. Running one inside an Immer
- * recipe is a bug, so this hands back the work rather than doing it, and returns `null`
- * for everything that belongs in `applySyncAction` instead.
+ * recipe is a bug, so this hands back the work rather than doing it, and hands back the
+ * action itself for everything that belongs in `applySyncAction` instead.
  *
- * Being both the predicate and the work is the point: there is no second list of type
- * strings to keep in step with these branches.
+ * Being both the predicate and the work is the point: `SyncAction` names the same types
+ * again, but only as a claim the compiler checks — a type it excludes that has no case here
+ * fails at `default`, and one it does not exclude has to be routed by `applySyncAction`.
  */
-function asyncActionRunner(action: OSAction): (() => void) | null {
-  const t = action.type;
+function asyncActionRunner(action: DeliveredAction): { run: () => void } | { sync: SyncAction } {
+  switch (action.type) {
+    case 'window.capture': {
+      // Needs the live DOM. Server stamps a scoped handle on windowId — use it directly.
+      const { windowId, requestId } = action;
+      if (!requestId) return { run: () => {} };
+      return { run: () => captureWindow(windowId, requestId) };
+    }
 
-  if (t === 'window.capture') {
-    // Needs the live DOM. Server stamps a scoped handle on windowId — use it directly.
-    const { windowId, requestId } = action as WindowCaptureAction & { requestId?: string };
-    if (!requestId) return () => {};
-    return () => captureWindow(windowId, requestId);
+    // The clipboard is reached through `navigator`, not through store state — same shape
+    // as `window.capture`: do the async work, answer the socket, hold nothing.
+    case 'user.clipboard.read':
+    case 'user.clipboard.write':
+      return { run: () => void handleClipboardAction(action) };
+
+    // `applyServerSettings` is a `set()` in its own right, so it cannot run inside one.
+    case 'desktop.updateSettings': {
+      const { settings } = action;
+      return { run: () => useDesktopStore.getState().applyServerSettings(settings) };
+    }
+
+    default:
+      return { sync: action };
   }
-
-  // The clipboard is reached through `navigator`, not through store state — same shape
-  // as `window.capture`: do the async work, answer the socket, hold nothing.
-  if (t.startsWith('user.clipboard.')) {
-    return () => handleClipboardAction(action as UserClipboardAction);
-  }
-
-  // `applyServerSettings` is a `set()` in its own right, so it cannot run inside one.
-  if (t === 'desktop.updateSettings') {
-    const { settings } = action as DesktopUpdateSettingsAction;
-    return () => useDesktopStore.getState().applyServerSettings(settings);
-  }
-
-  return null;
 }
 
 /**
- * Everything else: a pure mutation of the Immer draft, routed by type prefix.
+ * Everything else: a pure mutation of the Immer draft, routed by type.
  *
  * This is the only routing table. It was two — one per entry point, sixty lines apart,
  * every action type implemented twice — and they had already drifted: `desktop.refreshApps`
- * was a slice action on one side and an inline `+= 1` on the other. Neither prefix routing
- * nor the drift is checkable by the compiler, so the one thing worth not duplicating is
- * the table itself.
+ * was a slice action on one side and an inline `+= 1` on the other. The `never` makes an
+ * action type nobody routes a compile error; at runtime an unknown one, from a newer
+ * server, is only warned about.
  */
-function applySyncAction(state: DesktopStore, action: OSAction): void {
-  const t = action.type;
+function applySyncAction(state: DesktopStore, action: SyncAction): void {
+  if (isWindowAction(action)) {
+    applyWindowAction(state, action);
+    return;
+  }
 
-  if (t.startsWith('window.')) applyWindowAction(state, action as WindowAction);
-  else if (t.startsWith('notification.')) applyNotificationAction(state, action);
-  else if (t.startsWith('toast.')) applyToastAction(state, action);
-  else if (t.startsWith('dialog.')) applyDialogAction(state, action);
-  else if (t.startsWith('user.prompt.')) applyUserPromptAction(state, action);
-  else if (t === 'app.badge') {
-    const { appId, count } = action as AppBadgeAction;
-    if (count > 0) state.appBadges[appId] = count;
-    else delete state.appBadges[appId];
-  } else if (t === 'desktop.refreshApps') state.appsVersion += 1;
-  else if (t === 'desktop.createShortcut') {
-    state.shortcuts.push((action as DesktopCreateShortcutAction).shortcut);
-  } else if (t === 'desktop.removeShortcut') {
-    const sid = (action as DesktopRemoveShortcutAction).shortcutId;
-    state.shortcuts = state.shortcuts.filter((s) => s.id !== sid);
-  } else if (t === 'desktop.updateShortcut') {
-    const { shortcutId, updates } = action as DesktopUpdateShortcutAction;
-    const sc = state.shortcuts.find((s) => s.id === shortcutId);
-    if (sc) Object.assign(sc, updates);
-  } else {
-    console.warn(`[applyAction] Unhandled action type: ${t}`);
+  switch (action.type) {
+    case 'notification.show':
+    case 'notification.dismiss':
+      applyNotificationAction(state, action);
+      break;
+    case 'toast.show':
+    case 'toast.dismiss':
+      applyToastAction(state, action);
+      break;
+    case 'dialog.confirm':
+    case 'dialog.close':
+      applyDialogAction(state, action);
+      break;
+    case 'user.prompt.show':
+    case 'user.prompt.dismiss':
+      applyUserPromptAction(state, action);
+      break;
+    case 'app.badge':
+      if (action.count > 0) state.appBadges[action.appId] = action.count;
+      else delete state.appBadges[action.appId];
+      break;
+    case 'desktop.refreshApps':
+      state.appsVersion += 1;
+      break;
+    case 'desktop.createShortcut':
+      state.shortcuts.push(action.shortcut);
+      break;
+    case 'desktop.removeShortcut': {
+      const { shortcutId } = action;
+      state.shortcuts = state.shortcuts.filter((s) => s.id !== shortcutId);
+      break;
+    }
+    case 'desktop.updateShortcut': {
+      const { shortcutId, updates } = action;
+      const sc = state.shortcuts.find((s) => s.id === shortcutId);
+      if (sc) Object.assign(sc, updates);
+      break;
+    }
+    default: {
+      const unhandled: never = action;
+      console.warn(`[applyAction] Unhandled action type: ${(unhandled as DeliveredAction).type}`);
+    }
   }
 }
 
@@ -221,19 +248,19 @@ export const useDesktopStore = create<DesktopStore>()(
     // Action router — one table, two entry points. `applyAction` is one action, straight
     // from a UI gesture; `applyActions` is a server batch that must land in a single
     // Immer transaction so a fifty-action turn is one re-render, not fifty.
-    applyAction: (action: OSAction) => {
+    applyAction: (action: DeliveredAction) => {
       const [set] = a;
-      const runAsync = asyncActionRunner(action);
+      const routed = asyncActionRunner(action);
       set((state) => {
         const draft = state as DesktopStore;
         logActivity(draft, action);
         trimActivityLog(draft);
-        if (!runAsync) applySyncAction(draft, action);
+        if ('sync' in routed) applySyncAction(draft, routed.sync);
       });
-      runAsync?.();
+      if ('run' in routed) routed.run();
     },
 
-    applyActions: (actions: OSAction[]) => {
+    applyActions: (actions: DeliveredAction[]) => {
       if (actions.length === 0) return;
       const [set] = a;
 
@@ -245,11 +272,11 @@ export const useDesktopStore = create<DesktopStore>()(
       // lines away from them, and an action that grew its own `set()` without being added
       // here would have been run inside an Immer recipe with nothing to catch it.
       const deferred: Array<() => void> = [];
-      const syncActions: OSAction[] = [];
+      const syncActions: SyncAction[] = [];
       for (const action of actions) {
-        const runAsync = asyncActionRunner(action);
-        if (runAsync) deferred.push(runAsync);
-        else syncActions.push(action);
+        const routed = asyncActionRunner(action);
+        if ('run' in routed) deferred.push(routed.run);
+        else syncActions.push(routed.sync);
       }
 
       set((state) => {
@@ -283,7 +310,7 @@ export const useDesktopStore = create<DesktopStore>()(
      * `slices/outboxSlice.ts`.
      */
     applySnapshot: (
-      actions: OSAction[],
+      actions: DeliveredAction[],
       agents: ActiveAgentSnapshot[],
       sharedWindows?: string[],
     ) => {
@@ -291,13 +318,11 @@ export const useDesktopStore = create<DesktopStore>()(
 
       // A snapshot always names windows by their scoped handle ("0/notes"); the fallback
       // mirrors applyWindowAction for anything that isn't.
-      const snapshotKey = (action: WindowCreateAction): string => {
+      const snapshotKey = (action: DeliveredAction<WindowCreateAction>): string => {
         const rawId = action.windowId;
         if (rawId.includes('/')) return rawId;
         const monitorId =
-          (action as { monitorId?: string }).monitorId ??
-          useDesktopStore.getState().activeMonitorId ??
-          DEFAULT_MONITOR_ID;
+          action.monitorId ?? useDesktopStore.getState().activeMonitorId ?? DEFAULT_MONITOR_ID;
         return toWindowKey(monitorId, rawId);
       };
 
@@ -324,17 +349,14 @@ export const useDesktopStore = create<DesktopStore>()(
       const reconciled = actions.map((action) => {
         if (iframeTokensStale) return action;
         if (action.type !== 'window.create') return action;
-        const create = action as WindowCreateAction;
-        const token = held[snapshotKey(create)]?.iframeToken;
-        if (!token || !create.iframeToken || token === create.iframeToken) return action;
-        return { ...create, iframeToken: token };
+        const token = held[snapshotKey(action)]?.iframeToken;
+        if (!token || !action.iframeToken || token === action.iframeToken) return action;
+        return { ...action, iframeToken: token };
       });
 
       // The windows the server still has.
       const liveWindowKeys = new Set(
-        reconciled
-          .filter((action): action is WindowCreateAction => action.type === 'window.create')
-          .map(snapshotKey),
+        reconciled.filter((action) => action.type === 'window.create').map(snapshotKey),
       );
 
       // Drop what the server does not have, before rebuilding what it does.
@@ -344,14 +366,7 @@ export const useDesktopStore = create<DesktopStore>()(
       for (const key of stale) notifyIframeClose(key);
 
       set((state) => {
-        for (const key of stale) {
-          delete state.windows[key];
-          delete state.queuedActions[key];
-        }
-        state.zOrder = state.zOrder.filter((id) => !stale.includes(id));
-        if (state.focusedWindowId && stale.includes(state.focusedWindowId)) {
-          state.focusedWindowId = state.zOrder[state.zOrder.length - 1] ?? null;
-        }
+        for (const key of stale) removeWindow(state, key);
 
         // Surfaces the snapshot is authoritative for: emptied here, refilled below from the
         // snapshot's own actions. A dialog answered during the gap does not come back.

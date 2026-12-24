@@ -682,7 +682,9 @@ type OSAction =
 
 ## Validation Helpers
 
-Narrow an `OSAction` by discriminating on `type` directly (`action.type.startsWith('window.')`, or a `switch` on the literal).
+Narrow an `OSAction` by discriminating on `type` directly (a `switch` on the literal), or with `isWindowAction(action)` for all of `window.*`.
+
+On the wire an action is a `DeliveredAction`: the same union plus the optional `agentId`, `requestId` and `monitorId` that delivery stamps on it.
 
 | Function | Purpose |
 |----------|---------|

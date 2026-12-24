@@ -10,7 +10,7 @@
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { OSAction, WindowState, AppProtocolRequest, UserInteraction } from '@yaar/shared';
-import { applyContentUpdate, DEFAULT_MONITOR_ID } from '@yaar/shared';
+import { applyContentUpdate, DEFAULT_MONITOR_ID, isWindowAction } from '@yaar/shared';
 import { getMonitorId } from '../agents/agent-context.js';
 import type { PermissionEntry } from '../http/access.js';
 import type { PreviewFaultRule } from '../features/window/preview-faults.js';
@@ -181,13 +181,6 @@ function addUndelegated(rec: WindowSideState, uris: Iterable<string>): void {
     if (set.size >= MAX_UNDELEGATED_URIS) break;
     set.add(uri);
   }
-}
-
-/** Every action that says something about a window. The union `handleAction` is total over. */
-export type WindowAction = Extract<OSAction, { type: `window.${string}` }>;
-
-export function isWindowAction(action: OSAction): action is WindowAction {
-  return action.type.startsWith('window.');
 }
 
 /**

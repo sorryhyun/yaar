@@ -148,5 +148,5 @@ export function getAppMetaOverrides(
  * agent's is rewritten to its role on delivery, but an iframe caller's is not.
  */
 export function emitWindowAction(osAction: OSAction, agentId: string | undefined): void {
-  actionEmitter.emitAction(agentId ? ({ ...osAction, agentId } as OSAction) : osAction);
+  actionEmitter.emitAction(agentId ? { ...osAction, agentId } : osAction);
 }

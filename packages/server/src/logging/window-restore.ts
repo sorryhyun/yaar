@@ -1,12 +1,7 @@
-import type { OSAction } from '@yaar/shared';
-import { extractAppId, DEFAULT_MONITOR_ID } from '@yaar/shared';
+import type { OSAction, WindowAction } from '@yaar/shared';
+import { extractAppId, DEFAULT_MONITOR_ID, isWindowAction } from '@yaar/shared';
 import type { ParsedMessage } from './types.js';
-import {
-  WindowStateRegistry,
-  isWindowAction,
-  windowCreateAction,
-  type WindowAction,
-} from '../session/window-state.js';
+import { WindowStateRegistry, windowCreateAction } from '../session/window-state.js';
 import { generateAppIframeToken } from '../http/iframe-tokens.js';
 import { appOriginMarks } from '../features/window/origin-marks.js';
 

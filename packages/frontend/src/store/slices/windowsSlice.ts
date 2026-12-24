@@ -7,7 +7,7 @@
  */
 import type { SliceCreator, DesktopStore } from '../types';
 import type { WindowModel } from '@/types/state';
-import type { WindowAction, WindowCreateAction, WindowBounds } from '@yaar/shared';
+import type { DeliveredAction, WindowAction, WindowBounds } from '@yaar/shared';
 import { applyContentUpdate, fitWindowBounds } from '@yaar/shared';
 import { findWindowKeyBySuffix, toWindowKey } from '../helpers';
 import { notifyIframeClose } from '../iframe-bridge';
@@ -69,6 +69,37 @@ function insertIntoZOrder(
 }
 
 /**
+ * Take a window off the desktop, handing focus to whatever is on top now. Leaves
+ * `notifyIframeClose` to the caller: `applySnapshot` sends it before its recipe runs.
+ */
+export function removeWindow(
+  state: Pick<DesktopStore, 'windows' | 'queuedActions' | 'zOrder' | 'focusedWindowId'>,
+  key: string,
+): void {
+  delete state.windows[key];
+  delete state.queuedActions[key];
+  state.zOrder = state.zOrder.filter((id) => id !== key);
+  if (state.focusedWindowId === key) {
+    state.focusedWindowId = state.zOrder[state.zOrder.length - 1] ?? null;
+  }
+}
+
+/** False when there was nothing to minimize: no such window, or a widget or panel. */
+function minimizeWindow(
+  state: Pick<DesktopStore, 'windows' | 'zOrder' | 'focusedWindowId'>,
+  key: string,
+): boolean {
+  const win = state.windows[key];
+  if (!win || win.variant === 'widget' || win.variant === 'panel') return false;
+  win.minimized = true;
+  if (state.focusedWindowId === key) {
+    const visible = state.zOrder.filter((id) => !state.windows[id]?.minimized);
+    state.focusedWindowId = visible[visible.length - 1] ?? null;
+  }
+  return true;
+}
+
+/**
  * True when another agent holds this window's lock, and the action must be dropped.
  *
  * Silent on purpose: the verbs check the same lock against the server's registry and tell
@@ -97,7 +128,10 @@ export function markWindowChanged(
  * Pure mutation function that applies a window action to an Immer draft.
  * Can be called standalone inside a batched set() or via handleWindowAction.
  */
-export function applyWindowAction(state: DesktopStore, action: WindowAction): void {
+export function applyWindowAction(
+  state: DesktopStore,
+  action: DeliveredAction<WindowAction>,
+): void {
   // Server stamps scoped handles onto windowId before sending — use directly.
   // Fallback: if the windowId isn't found, check as-is (for user-initiated actions
   // that already use the store key).
@@ -109,19 +143,17 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
 
   switch (action.type) {
     case 'window.create': {
-      const createAction = action as WindowCreateAction;
       // Server sends windowId as the scoped handle (e.g., "0/notes").
       // User-initiated creates may send raw IDs — scope them using
       // the action's monitorId property or the active monitor.
-      const rawId = createAction.windowId;
+      const rawId = action.windowId;
       const slashIdx = rawId.indexOf('/');
-      const actionMonitorId = (createAction as { monitorId?: string }).monitorId;
       const monitorId =
         slashIdx >= 0
           ? rawId.slice(0, slashIdx)
-          : (actionMonitorId ?? state.activeMonitorId ?? DEFAULT_MONITOR_ID);
+          : (action.monitorId ?? state.activeMonitorId ?? DEFAULT_MONITOR_ID);
       const key = slashIdx >= 0 ? rawId : toWindowKey(monitorId, rawId);
-      const variant = createAction.variant;
+      const variant = action.variant;
       const vw =
         typeof globalThis.innerWidth === 'number' ? globalThis.innerWidth : DEFAULT_VIEWPORT_WIDTH;
       const vh =
@@ -133,7 +165,7 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
       // an oversized window at its requested x and cut off its right edge — the window
       // controls and the app's own right-hand buttons (#182). The server fits against
       // the viewport it last heard about; this is the backstop for the one actually here.
-      const b = fitWindowBounds(createAction.bounds, {
+      const b = fitWindowBounds(action.bounds, {
         x: 0,
         y: 0,
         w: vw,
@@ -141,22 +173,22 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
       });
       const window: WindowModel = {
         id: key,
-        title: createAction.title,
+        title: action.title,
         bounds: b,
-        content: { ...createAction.content },
-        minimized: createAction.minimized ?? false,
+        content: { ...action.content },
+        minimized: action.minimized ?? false,
         maximized: false,
-        requestId: createAction.requestId,
+        requestId: action.requestId,
         monitorId,
         variant,
-        dockEdge: createAction.dockEdge,
-        frameless: createAction.frameless,
-        windowStyle: createAction.windowStyle,
-        iframeToken: createAction.iframeToken,
-        appId: createAction.appId,
-        isolateOrigin: createAction.isolateOrigin,
-        appOrigin: createAction.appOrigin,
-        perAppOrigin: createAction.perAppOrigin,
+        dockEdge: action.dockEdge,
+        frameless: action.frameless,
+        windowStyle: action.windowStyle,
+        iframeToken: action.iframeToken,
+        appId: action.appId,
+        isolateOrigin: action.isolateOrigin,
+        appOrigin: action.appOrigin,
+        perAppOrigin: action.perAppOrigin,
         // Carried over, never reset. `WindowFrame` keys the content subtree on this, so
         // rewinding it to undefined remounts the iframe — and a `window.create` for a key
         // that is already open is a *re-describe*, not a reopen: the reconnect snapshot
@@ -167,7 +199,7 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
       state.windows[key] = window;
       insertIntoZOrder(state, key, variant);
       // Only steal focus for non-minimized standard windows
-      if (isStandard && !createAction.minimized) {
+      if (isStandard && !action.minimized) {
         state.focusedWindowId = key;
       }
       break;
@@ -176,15 +208,9 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
     case 'window.close': {
       const key = resolveKey(action.windowId);
       const win = state.windows[key];
-      const actionAgentId = (action as { agentId?: string }).agentId;
-      if (isLockedByOther(win, actionAgentId)) break;
+      if (isLockedByOther(win, action.agentId)) break;
       notifyIframeClose(key);
-      delete state.windows[key];
-      delete state.queuedActions[key];
-      state.zOrder = state.zOrder.filter((id) => id !== key);
-      if (state.focusedWindowId === key) {
-        state.focusedWindowId = state.zOrder[state.zOrder.length - 1] ?? null;
-      }
+      removeWindow(state, key);
       break;
     }
 
@@ -195,8 +221,7 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
       // without its app agent losing the conversation it was in the middle of.
       const key = resolveKey(action.windowId);
       const win = state.windows[key];
-      const actionAgentId = (action as { agentId?: string }).agentId;
-      if (isLockedByOther(win, actionAgentId)) break;
+      if (isLockedByOther(win, action.agentId)) break;
       if (win) win.reloadNonce = (win.reloadNonce ?? 0) + 1;
       break;
     }
@@ -213,20 +238,9 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
       break;
     }
 
-    case 'window.minimize': {
-      const key = resolveKey(action.windowId);
-      const win = state.windows[key];
-      if (win) {
-        // Widget/panel: no-op (can't be minimized)
-        if (win.variant === 'widget' || win.variant === 'panel') break;
-        win.minimized = true;
-        if (state.focusedWindowId === key) {
-          const visible = state.zOrder.filter((id) => !state.windows[id]?.minimized);
-          state.focusedWindowId = visible[visible.length - 1] ?? null;
-        }
-      }
+    case 'window.minimize':
+      minimizeWindow(state, resolveKey(action.windowId));
       break;
-    }
 
     case 'window.maximize': {
       const key = resolveKey(action.windowId);
@@ -282,8 +296,7 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
     case 'window.setContent': {
       const key = resolveKey(action.windowId);
       const win = state.windows[key];
-      const actionAgentId = (action as { agentId?: string }).agentId;
-      if (isLockedByOther(win, actionAgentId)) break;
+      if (isLockedByOther(win, action.agentId)) break;
       if (win) {
         win.content = { ...action.content };
         markWindowChanged(state, key);
@@ -294,8 +307,7 @@ export function applyWindowAction(state: DesktopStore, action: WindowAction): vo
     case 'window.updateContent': {
       const key = resolveKey(action.windowId);
       const win = state.windows[key];
-      const actionAgentId = (action as { agentId?: string }).agentId;
-      if (isLockedByOther(win, actionAgentId)) break;
+      if (isLockedByOther(win, action.agentId)) break;
       if (win) {
         const content = applyContentUpdate(win.content, action);
         if (!content) {
@@ -386,13 +398,7 @@ export const createWindowsSlice: SliceCreator<WindowsSlice> = (set, _get) => ({
   // one event that tells the two apart cannot stay client-side.
   userMinimizeWindow: (windowId) =>
     set((state) => {
-      const win = state.windows[windowId];
-      if (!win || win.variant === 'widget' || win.variant === 'panel') return;
-      win.minimized = true;
-      if (state.focusedWindowId === windowId) {
-        const visible = state.zOrder.filter((id) => !state.windows[id]?.minimized);
-        state.focusedWindowId = visible[visible.length - 1] ?? null;
-      }
+      if (!minimizeWindow(state, windowId)) return;
       (state as DesktopStore).pendingInteractions.push({
         type: 'window.minimize',
         timestamp: Date.now(),
@@ -403,12 +409,7 @@ export const createWindowsSlice: SliceCreator<WindowsSlice> = (set, _get) => ({
   userCloseWindow: (windowId) =>
     set((state) => {
       notifyIframeClose(windowId);
-      delete state.windows[windowId];
-      delete (state as DesktopStore).queuedActions[windowId];
-      state.zOrder = state.zOrder.filter((id) => id !== windowId);
-      if (state.focusedWindowId === windowId) {
-        state.focusedWindowId = state.zOrder[state.zOrder.length - 1] ?? null;
-      }
+      removeWindow(state, windowId);
       (state as DesktopStore).pendingInteractions.push({
         type: 'window.close',
         timestamp: Date.now(),

@@ -35,6 +35,7 @@ import {
   ClientEventType,
   type ClientEvent,
   type ServerEvent,
+  type DeliveredAction,
   type OSAction,
   type MonitorInfo,
   DEFAULT_MONITOR_ID,
@@ -464,7 +465,7 @@ export class LiveSession {
       role = accepted.role;
       monitorId = accepted.monitorId;
     }
-    const addressed = role ? ({ ...event.action, agentId: role } as OSAction) : event.action;
+    const addressed: DeliveredAction = role ? { ...event.action, agentId: role } : event.action;
     const action = stampWindowHandle(addressed, windowHandle, event.requestId);
     this.broadcast({
       type: ServerEventType.ACTIONS,

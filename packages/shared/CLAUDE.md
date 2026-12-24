@@ -4,7 +4,7 @@ Shared types between frontend and server.
 
 ## Exports
 
-- `actions.ts` - OS Actions DSL (includes `WindowState` with `appProtocol?: boolean`), plus the runtime validation helpers `isWindowContentData` / `isContentUpdateOperationValid` and `applyContentUpdate`, the one `window.updateContent` reducer (server registry and frontend store both call it)
+- `actions.ts` - OS Actions DSL (includes `WindowState` with `appProtocol?: boolean`), `DeliveredAction` (an action plus the `agentId`/`requestId`/`monitorId` delivery stamps on it — what `ACTIONS`/`SNAPSHOT` carry), plus the runtime validation helpers `isWindowContentData` / `isContentUpdateOperationValid` and `applyContentUpdate`, the one `window.updateContent` reducer (server registry and frontend store both call it)
 - `events/` - WebSocket event types, split by concern: `routing.ts` (`ClientEventType`/`ServerEventType` constants and the queue-bypass predicates, holding no interfaces so the other two can share it), `client.ts` (Client→Server interfaces + union), `server.ts` (Server→Client interfaces + union). `index.ts` re-exports all three
 - `component-types.ts` - The Zod-free half of the Component DSL: enum value lists (`GAP_VALUES`, `BUTTON_VARIANTS`, …), the narrow renderer-facing types, `isComponent`. This is what the barrel exports.
 - `components.ts` - The Zod half: `componentSchema`, `componentLayoutSchema`, `displayContentSchema`, and the inferred `ComponentLayout` / `DisplayContent`
@@ -90,7 +90,7 @@ Layout via `ComponentLayout`: `{ components: Component[], cols?: number | number
 ## Adding a New OS Action
 
 1. Define action type in `src/actions.ts`
-2. Route it in `@yaar/frontend`'s `store/desktop.ts` (`applySyncAction`, or `asyncActionRunner` if it reaches outside the store)
+2. Route it in `@yaar/frontend`'s `store/desktop.ts` (`applySyncAction`, or `asyncActionRunner` if it reaches outside the store) — the frontend does not compile until it is
 3. Emit it server-side (a `handlers/` verb over `features/` logic) if the agent needs it
 
 ## Zod Schema Guidelines (v4)
