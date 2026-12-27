@@ -90,8 +90,11 @@ export interface ProxyPayload {
 
 /** Rebuilds a real `Response` from the envelope, decoding a base64 body back to bytes. */
 export function responseFromProxyPayload(data: ProxyPayload): Response {
-  let body: BodyInit = data.body;
-  if (data.bodyEncoding === 'base64') {
+  let body: BodyInit | null = data.body;
+  if (data.status === 204 || data.status === 205 || data.status === 304) {
+    // `new Response` throws on any body with these statuses, the envelope's '' included.
+    body = null;
+  } else if (data.bodyEncoding === 'base64') {
     const bin = atob(data.body);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);

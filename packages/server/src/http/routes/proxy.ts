@@ -76,7 +76,7 @@ export async function handleProxyRoutes(req: Request, url: URL): Promise<Respons
   }
 
   // A devtools preview's fault rules (features/window/preview-faults.ts).
-  const faulted = await applyPreviewFault(principal, { targets: [targetUrl] }, req, 'error');
+  const faulted = await applyPreviewFault(principal, { targets: [targetUrl] }, req, 'fetch');
   if (faulted) return faulted;
 
   // Session and cookie-jar identity come from the validated token only. The body's

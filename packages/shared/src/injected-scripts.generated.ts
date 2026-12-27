@@ -3,7 +3,7 @@
 
 /** What the scripts below were built from. Read by injected-scripts-sync.test.ts only. */
 export const INJECTED_SCRIPT_INPUTS = {
-  sha256: 'b292784fccba029c724de56615b0205f406cf1111c18e9a08bbc5890ff232328',
+  sha256: 'eff7d281ed25f5030f5e8a04e4f603669cca84fbc6f1a6a360e11f024305705e',
   files: [
     'src/capture-scale.ts',
     'src/dom/editable.ts',
@@ -612,7 +612,9 @@ export const IFRAME_VERB_SDK_SCRIPT = `
   }
   function responseFromProxyPayload(data) {
     let body = data.body;
-    if (data.bodyEncoding === "base64") {
+    if (data.status === 204 || data.status === 205 || data.status === 304) {
+      body = null;
+    } else if (data.bodyEncoding === "base64") {
       const bin = atob(data.body);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0;i < bin.length; i++)
@@ -1042,7 +1044,9 @@ export const IFRAME_FETCH_PROXY_SCRIPT = `
   }
   function responseFromProxyPayload(data) {
     let body = data.body;
-    if (data.bodyEncoding === "base64") {
+    if (data.status === 204 || data.status === 205 || data.status === 304) {
+      body = null;
+    } else if (data.bodyEncoding === "base64") {
       const bin = atob(data.body);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0;i < bin.length; i++)

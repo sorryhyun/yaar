@@ -517,13 +517,17 @@ export function registerWindowHandlers(
           type: 'array',
           description:
             "app_faults only. Replaces the preview's fault rules ([] clears; omit to read " +
-            'them back with hit counts). Each rule fails, stalls or hangs the preview ' +
+            'them back with hit counts). Each rule fails, stalls, hangs or mocks the preview ' +
             "iframe's own calls whose target matches: { match: 'yaar://storage/*' | " +
             "'https://api.example.com/*' (* = any run of characters), kind: 'fail' | " +
-            "'delay' | 'hang', verbs?: [...] (yaar:// only), status?: 400-599, error?: " +
-            'string, retryable?: boolean (verbs: a 503 the SDK retries), delayMs?: number ' +
-            '(required for delay; on fail, stalls before failing), times?: n (stop after n ' +
-            'hits) }. First matching rule wins. Kept across reloads and across the preview being ' +
+            "'delay' | 'hang' | 'respond', verbs?: [...] (yaar:// only), delayMs?: number " +
+            '(required for delay; on fail and respond, stalls first), times?: n (stop after n ' +
+            'hits) }. fail also takes status?: 400-599, error?: string, retryable?: boolean ' +
+            '(verbs: a 503 the SDK retries); the app sees a thrown error. respond takes body?: ' +
+            'the data a verb call resolves to, or for a fetch the response body (a non-string ' +
+            'is sent as JSON) with status?: 200-599, statusText?, headers?, bodyEncoding?: ' +
+            "'base64' — so status 429 gives the app a real 429 Response. " +
+            'First matching rule wins. Kept across reloads and across the preview being ' +
             're-created under the same id (every devtools compile); cleared only by [].',
           items: { type: 'object' },
         },

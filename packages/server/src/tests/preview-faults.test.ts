@@ -200,6 +200,86 @@ describe('app_faults', () => {
     expect(await errorOf(res)).toContain('Simulated failure');
   });
 
+  const fetchItems = () =>
+    post(
+      handleProxyRoutes,
+      '/api/fetch',
+      { url: 'https://api.example.test/items' },
+      previewToken(),
+    );
+
+  it('mocks a cross-origin fetch, sending an object body as JSON', async () => {
+    sessionWithWindows();
+    setFaults(PREVIEW, [
+      { match: 'https://api.example.test/*', kind: 'respond', body: { total: 0, data: [] } },
+    ]);
+    const res = await fetchItems();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: { 'content-type': 'application/json' },
+      body: '{"total":0,"data":[]}',
+    });
+  });
+
+  it('carries a mocked error status in the payload, where the app reads it as a Response', async () => {
+    sessionWithWindows();
+    setFaults(PREVIEW, [
+      {
+        match: 'https://api.example.test/*',
+        kind: 'respond',
+        status: 429,
+        headers: { 'Retry-After': '1', 'Content-Type': 'text/x-custom' },
+        body: ['slow down'],
+      },
+    ]);
+    const res = await fetchItems();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      ok: false,
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers: { 'retry-after': '1', 'content-type': 'text/x-custom' },
+      body: '["slow down"]',
+    });
+  });
+
+  it('mocks a verb call with its success envelope', async () => {
+    sessionWithWindows();
+    setFaults(PREVIEW, [
+      { match: 'yaar://apps/self/storage/*', kind: 'respond', body: { saved: 1 } },
+    ]);
+    const res = await verb(
+      { verb: 'read', uri: 'yaar://apps/self/storage/x.json' },
+      previewToken(),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, data: { saved: 1 } });
+  });
+
+  it('never mocks a subscription or a shared value, nor counts them as hits', async () => {
+    sessionWithWindows();
+    setFaults(PREVIEW, [{ match: 'yaar://*', kind: 'respond', body: 'mocked' }]);
+    const token = previewToken();
+    const sub = await post(
+      handleVerbRoutes,
+      '/api/verb/subscribe',
+      { action: 'subscribe', uri: 'yaar://apps/self/storage/x.json' },
+      token,
+    );
+    expect(await sub.json()).toEqual({ subscriptionId: expect.any(String) });
+    const shared = await post(
+      handleVerbRoutes,
+      '/api/verb/shared',
+      { action: 'get', key: 'k' },
+      token,
+    );
+    expect(await shared.json()).toEqual({ value: null, rev: 0 });
+    expect(setFaults(PREVIEW, undefined).structuredContent).toMatchObject({ rules: [{ hits: 0 }] });
+  });
+
   it('never hides a refusal behind a simulated failure', async () => {
     sessionWithWindows();
     setFaults(PREVIEW, [{ match: 'yaar://*', kind: 'fail' }]);
@@ -271,11 +351,27 @@ describe('parseFaultRules', () => {
     [[{ match: 'yaar://x', kind: 'explode' }], 'kind must be one of'],
     [[{ match: 'yaar://x', kind: 'delay' }], 'needs delayMs'],
     [[{ match: 'https://x', kind: 'fail', verbs: ['read'] }], 'only applies to a yaar://'],
-    [[{ match: 'yaar://x', kind: 'hang', status: 500 }], 'only apply to a "fail" rule'],
+    [
+      [{ match: 'yaar://x', kind: 'hang', status: 500 }],
+      'only applies to a "fail" or "respond" rule',
+    ],
+    [[{ match: 'https://x', kind: 'fail', body: {} }], 'only applies to a "respond" rule'],
+    [[{ match: 'https://x', kind: 'fail', stauts: 500 }], 'stauts is not a rule field'],
+    [[{ match: 'yaar://x', kind: 'respond', status: 200 }], 'only applies to an http(s) match'],
+    [[{ match: 'https://x', kind: 'respond', status: 101 }], '200-599'],
+    [[{ match: 'https://x', kind: 'respond', status: 204, body: '' }], 'has no body'],
+    [[{ match: 'https://x', kind: 'respond', headers: { 'a b': 'c' } }], '.headers'],
+    [[{ match: 'https://x', kind: 'respond', headers: { a: 1 } }], 'object of string values'],
+    [[{ match: 'https://x', kind: 'respond', body: '%', bodyEncoding: 'base64' }], 'base64 string'],
     [[{ match: 'yaar://x', kind: 'fail', status: 200 }], 'HTTP error status'],
     ['nope', 'must be an array'],
   ])('refuses %j', (rules, message) => {
     const parsed = parseFaultRules(rules);
     expect('error' in parsed && parsed.error).toContain(message);
+  });
+
+  it('takes back the rules it reported, starting their hits over', () => {
+    const rule = { match: 'https://x', kind: 'respond' as const, body: 'ok' };
+    expect(parseFaultRules([{ ...rule, hits: 3 }])).toEqual({ rules: [{ ...rule, hits: 0 }] });
   });
 });

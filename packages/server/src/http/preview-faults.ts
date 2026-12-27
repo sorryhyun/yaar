@@ -1,6 +1,6 @@
 /**
  * The door half of preview fault rules (`features/window/preview-faults.ts`): given the
- * caller and the call it is about to make, stall it, fail it, or let it through.
+ * caller and the call it is about to make, stall it, fail it, mock it, or let it through.
  *
  * Each door asks once, after its own gates and before it does the work, so a faulted call
  * still has to be one the app may make. A denied call answers 403 as it always did, and a
@@ -9,7 +9,11 @@
 
 import { clampDeadline, MAX_REQUEST_DEADLINE_MS } from '../config.js';
 import { getSessionHub } from '../session/session-hub.js';
-import { takeMatchingFault, type FaultTarget } from '../features/window/preview-faults.js';
+import {
+  mockedFetchPayload,
+  takeMatchingFault,
+  type FaultTarget,
+} from '../features/window/preview-faults.js';
 import { isPreviewWindow } from '../features/window/app-protocol.js';
 import { createLogger } from '../observability/log.js';
 import type { AppPrincipal } from './access.js';
@@ -35,21 +39,22 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
  * What a door should do with this call: a `Response` to answer with instead of doing the
  * work, or `null` to carry on (possibly after a stall).
  *
- * `shape` picks the error body the calling SDK reads. The verb door's envelope is
- * `{ ok: false, error }` and the SDK retries a 503 that says `retryable`; the fetch and
- * subscribe doors answer `{ error }`, which their callers throw as the request's failure.
+ * `shape` picks the body the calling SDK reads. The verb door's `envelope` is
+ * `{ ok: false, error }` and the SDK retries a 503 that says `retryable`; the `fetch` door and
+ * the subscribe and shared-value doors (`error`) answer `{ error }`, which their callers throw
+ * as the request's failure. Only the first two have an answer a `respond` rule can mock.
  */
 export async function applyPreviewFault(
   principal: AppPrincipal,
   target: FaultTarget,
   req: Request,
-  shape: 'envelope' | 'error',
+  shape: 'envelope' | 'fetch' | 'error',
 ): Promise<Response | null> {
   const rules = getSessionHub()
     .get(principal.sessionId)
     ?.windowState.getWindowFaults(principal.windowId, principal.monitorId, isPreviewWindow);
   if (!rules || rules.length === 0) return null;
-  const rule = takeMatchingFault(rules, target);
+  const rule = takeMatchingFault(rules, target, shape !== 'error');
   if (!rule) return null;
 
   log.info('fault applied', { kind: rule.kind, verb: target.verb, hits: rule.hits });
@@ -68,6 +73,11 @@ export async function applyPreviewFault(
 
   if (rule.delayMs) await wait(clampDeadline(rule.delayMs), req.signal);
   if (rule.kind === 'delay') return null;
+  if (rule.kind === 'respond') {
+    return jsonResponse(
+      shape === 'envelope' ? { ok: true, data: rule.body ?? null } : mockedFetchPayload(rule),
+    );
+  }
 
   const message = rule.error ?? `Simulated failure (preview fault rule "${rule.match}")`;
   if (shape === 'envelope') {

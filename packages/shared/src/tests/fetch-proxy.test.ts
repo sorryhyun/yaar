@@ -14,6 +14,7 @@
  * pattern-matched.
  */
 import { describe, it, expect } from 'bun:test';
+import { responseFromProxyPayload } from '../iframe-scripts/prelude.js';
 import { IFRAME_FETCH_PROXY_SCRIPT } from '../injected-scripts.js';
 
 interface Call {
@@ -183,5 +184,15 @@ describe('iframe fetch proxy — outside YAAR', () => {
   it('still proxies in a top window that carries a token', async () => {
     const p = installProxy(PAGE, 'tok-123', { top: true });
     expect((await p.go('https://example.com/thing.json')).url).toBe('/api/fetch');
+  });
+});
+
+describe('responseFromProxyPayload', () => {
+  // A browser's `new Response('', { status: 204 })` throws, so every bodyless answer reached the
+  // app as a TypeError. Bun's does not, hence a body here that must not survive.
+  it.each([204, 205, 304])('builds a %d with no body at all', async (status) => {
+    const res = responseFromProxyPayload({ status, statusText: '', headers: {}, body: 'x' });
+    expect(res.status).toBe(status);
+    expect(await res.text()).toBe('');
   });
 });
