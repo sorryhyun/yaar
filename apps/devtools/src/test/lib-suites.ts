@@ -47,6 +47,9 @@ import {
   splitBySize,
   clipMatchLine,
   pickFields,
+  pickPaths,
+  MISSING,
+  fileTotals,
   summarizeSamples,
   collapseAuditText,
   analyzeAudio,
@@ -980,6 +983,46 @@ const previewShape = suite('preview-shape', {
     eq(pickFields(3, ['a']), null);
   },
 
+  'pickPaths reads dot-paths, array indexes and lengths'() {
+    const value = { saved: { verts: 8 }, meshes: [{ name: 'a' }, { name: 'b' }], none: null };
+    eq(pickPaths(value, ['saved.verts', 'meshes.1.name', 'meshes.length', 'none']), {
+      'saved.verts': 8,
+      'meshes.1.name': 'b',
+      'meshes.length': 2,
+      none: null,
+    });
+  },
+
+  'pickPaths * takes a field from every element of an array state'() {
+    const papers = [
+      { id: 1, source: 'arxiv', abstract: 'long' },
+      { id: 2, source: 'hf', abstract: 'long' },
+    ];
+    eq(pickPaths(papers, ['*.id', '*.source']), { '*.id': [1, 2], '*.source': ['arxiv', 'hf'] });
+  },
+
+  'pickPaths * nests, and keeps one entry per element'() {
+    const value = { rows: [{ tags: [{ n: 'x' }, { n: 'y' }], id: 1 }, { tags: [] }] };
+    eq(pickPaths(value, ['rows.*.tags.*.n']), { 'rows.*.tags.*.n': [['x', 'y'], []] });
+    eq(pickPaths(value, ['rows.*.id']), { 'rows.*.id': [1, MISSING] });
+  },
+
+  'pickPaths marks a path that matched nothing, and an empty array is not one'() {
+    eq(pickPaths({ a: 1 }, ['b', 'a.b', '*.a']), {
+      b: MISSING,
+      'a.b': MISSING,
+      '*.a': MISSING,
+    });
+    eq(pickPaths([{ id: 1 }, { id: 2 }], ['*.nope']), { '*.nope': MISSING });
+    eq(pickPaths([], ['*.id']), { '*.id': [] });
+    eq(pickPaths('text', ['length']), { length: MISSING });
+    eq(pickPaths({}, ['toString']), { toString: MISSING });
+  },
+
+  'pickPaths reads * on an object as an ordinary key'() {
+    eq(pickPaths({ '*': { a: 1 } }, ['*.a']), { '*.a': 1 });
+  },
+
   'summarizeSamples ranges every numeric leaf by path'() {
     const r = summarizeSamples([
       { levels: { master: 0.2 }, tracks: [{ gain: 1 }], name: 'a' },
@@ -1245,6 +1288,20 @@ const cloneSummary = suite('clone-summary', {
         'src/protocol/songs.ts': { renderAudio: 116, exportStems: 140 },
       },
     );
+  },
+});
+
+const totals = suite('file-totals', {
+  'fileTotals counts files, and binaries apart, without listing any'() {
+    eq(
+      fileTotals([
+        { path: 'src', isDirectory: true },
+        { path: 'src/main.ts', lines: 10, bytes: 100 },
+        { path: 'src/a.png', bytes: 5000 },
+      ]),
+      { fileCount: 2, lines: 10, bytes: 5100, binaryBytes: 5000 },
+    );
+    eq(fileTotals([]), { fileCount: 0, lines: 0, bytes: 0, binaryBytes: 0 });
   },
 });
 
@@ -1824,6 +1881,7 @@ export const libSuites: Suite[] = [
   audioAnalysis,
   testReport,
   cloneSummary,
+  totals,
   appSource,
   permissionUses,
   storagePolling,

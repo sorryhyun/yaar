@@ -102,6 +102,16 @@
       "label": "project state"
     },
     {
+      "state": "project",
+      "pick": [
+        "origin",
+        "fileCount",
+        "binaryBytes",
+        "files"
+      ],
+      "label": "project state is totals, not a tree"
+    },
+    {
       "state": "previewOpen",
       "pick": [
         "open",

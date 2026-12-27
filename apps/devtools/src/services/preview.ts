@@ -16,6 +16,7 @@ import {
   decodeStateText,
   largestFirst,
   pickFields,
+  pickPaths,
   summarizeSamples,
   type NumericRange,
 } from '../lib/preview-shape';
@@ -309,9 +310,9 @@ export function previewFaultsNote(): string | null {
   const count = wid ? faultRuleCounts.get(wid) : undefined;
   if (!count) return null;
   return (
-    `FAULTS ACTIVE: ${count} fault rule(s) set by preview/faults are failing or stalling ` +
-    "this preview's matching calls. Clear them with preview/faults({ rules: [] }) before " +
-    'judging a failure real.'
+    `FAULTS ACTIVE: ${count} fault rule(s) set by preview/faults are failing, stalling or ` +
+    "mocking this preview's matching calls. Clear them with preview/faults({ rules: [] }) " +
+    'before judging a failure, or a result, real.'
   );
 }
 
@@ -806,10 +807,13 @@ export async function previewStateSizes(keys?: string[]): Promise<{
  * key is how you drill into the value the snapshot capped at 2000 chars, and a
  * drill-down that truncates too has nowhere left to go.
  */
-export async function queryPreviewState(stateKey: string, fields?: string[]): Promise<unknown> {
+export async function queryPreviewState(
+  stateKey: string,
+  narrow: Narrowing = {},
+): Promise<unknown> {
   const wid = previewWindowId();
   if (!wid) throw new AppCommandError('No preview window open. Run preview/open first.');
-  return narrowState(stateKey, await readStateKey(wid, stateKey), fields);
+  return narrowState(stateKey, await readStateKey(wid, stateKey), narrow);
 }
 
 async function readStateKey(wid: string, stateKey: string): Promise<unknown> {
@@ -822,19 +826,28 @@ async function readStateKey(wid: string, stateKey: string): Promise<unknown> {
   }
 }
 
+/** Which part of a state value to return: top-level `fields`, or `pick` paths into it. */
+export interface Narrowing {
+  fields?: string[];
+  pick?: string[];
+}
+
 /**
- * The named top-level fields of one key's value. Picked here, after the read, because
+ * The part of one key's value a read asked for. Narrowed here, after the read, because
  * a state getter takes no arguments: the app still builds the whole value, but only the
- * fields asked for come back. A field the value lacks is an error naming the ones it has,
- * since `{}` would read as "every field you asked for is absent".
+ * part asked for comes back. A field the value lacks is an error naming the ones it has,
+ * since `{}` would read as "every field you asked for is absent"; a `pick` path marks its
+ * own absence instead (`pickPaths`).
  */
-function narrowState(stateKey: string, value: unknown, fields?: string[]): unknown {
+function narrowState(stateKey: string, value: unknown, { fields, pick }: Narrowing): unknown {
+  if (pick) return pickPaths(value, pick);
   if (!fields) return value;
   const picked = pickFields(value, fields);
   if (!picked) {
     throw new AppCommandError(
       `State key "${stateKey}" is ${Array.isArray(value) ? 'an array' : value === null ? 'null' : typeof value}, ` +
-        'so it has no fields to pick. Drop `keys` to read it whole.',
+        'so it has no top-level fields. Use `pick` for paths into it ("*.id" is the id of every ' +
+        'array element), or drop `keys` to read it whole.',
     );
   }
   if (picked.missing.length > 0) {
@@ -876,7 +889,7 @@ export interface SampledState {
  */
 export async function samplePreviewState(
   stateKey: string,
-  opts: { everyMs: number; durationMs: number; fields?: string[]; series?: boolean },
+  opts: { everyMs: number; durationMs: number; series?: boolean } & Narrowing,
 ): Promise<SampledState> {
   const wid = previewWindowId();
   if (!wid) throw new AppCommandError('No preview window open. Run preview/open first.');
@@ -891,7 +904,7 @@ export async function samplePreviewState(
     const at = Date.now();
     series.push({
       t: at - t0,
-      value: narrowState(stateKey, await readStateKey(wid, stateKey), opts.fields),
+      value: narrowState(stateKey, await readStateKey(wid, stateKey), opts),
     });
     const next = at + everyMs;
     if (next - t0 > durationMs) break;

@@ -67,6 +67,12 @@ served whole by `describe({ group })`. Never restate one in `agent/prompt.md`.
 is the one reading of the two; the param `timeoutMs` stays as an alias for callers that already
 pass it. The rule itself lives in `agent/docs/timeouts.md`, and a description points there.
 
+**`pickPaths` in `lib/preview-shape.ts` is the one `pick` syntax**, behind `preview/query`,
+`preview/command` and `preview/script`. A path a stored baseline already uses must keep its meaning.
+
+**The `project` state key stays small**: outside agents read it (and `state/project/id`) only to
+learn which project is active, so it carries `fileTotals`, never a per-file list.
+
 **Every command key is `group/name`**, the whole key being its name (`files/edit`; `edit` alone is
 unknown). The prompt lists only each group's command names, so an ungrouped command would put its
 full description back into every prompt. A group must not share a name with an ungrouped command.

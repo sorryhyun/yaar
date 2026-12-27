@@ -157,6 +157,23 @@ export function summarizeFiles(entries: SizedFile[], largestCount = 5): FilesSum
   return { size: { ...total, largest }, tree: sortedTree };
 }
 
+/**
+ * What the `project` state key says about a project's files: totals, so that reading it to
+ * learn which project is active costs the same for any project.
+ */
+export function fileTotals(entries: SizedFile[]): {
+  fileCount: number;
+  lines: number;
+  bytes: number;
+  binaryBytes: number;
+} {
+  const { files, lines, bytes } = summarizeFiles(entries, 0).size;
+  const binaryBytes = entries
+    .filter((f) => !f.isDirectory && f.lines === undefined)
+    .reduce((n, f) => n + (f.bytes ?? 0), 0);
+  return { fileCount: files, lines, bytes, binaryBytes };
+}
+
 export interface ProtocolSourceLocation {
   file: string;
   line: number;

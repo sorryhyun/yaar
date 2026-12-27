@@ -2,7 +2,7 @@ export {};
 import { createSignal } from '@bundled/solid-js';
 import { AppCommandError, errMsg, invoke } from '@bundled/yaar';
 import { activeProject, buildSerial, fileChanges, previewWindowId } from '../core';
-import type { StorageChange } from '../lib';
+import { pickPaths, type StorageChange } from '../lib';
 import { previewStaleNote, previewWindowIsOpen } from './preview';
 import { readFileText, writeFile } from './files';
 import { storageReport, watchRealStorage } from './storage-watch';
@@ -30,11 +30,6 @@ const ROW_CHARS = 4000;
 const REPORT_CHARS = 800;
 /** Failures listed in full before the rest are counted, not shown. */
 const MAX_REPORTED_FAILURES = 20;
-
-/** Recorded absence: a `pick` path that resolved to nothing. A named marker rather
- * than `null`, because "the field is null" and "the field is gone" are different
- * regressions and the second is the one a refactor introduces. */
-const MISSING = '<missing>';
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 
@@ -94,17 +89,6 @@ function normalize(value: unknown, round?: number): Json {
     return out;
   }
   return String(value);
-}
-
-/** Resolve one dot-path (`saved.verts`, `meshes.0.name`) into a result. */
-function pickPath(value: unknown, path: string): unknown {
-  let cur: unknown = value;
-  for (const seg of path.split('.')) {
-    if (cur === null || typeof cur !== 'object') return MISSING;
-    cur = (cur as Record<string, unknown>)[seg];
-    if (cur === undefined) return MISSING;
-  }
-  return cur;
 }
 
 function capRow(value: Json): Json {
@@ -546,7 +530,7 @@ async function runScript(opts: ScriptRunOptions): Promise<ScriptRunResult> {
     // `actual` names the cause.
     const projected = step.pick
       ? {
-          ...Object.fromEntries(step.pick.map((p) => [p, pickPath(value, p)])),
+          ...pickPaths(value, step.pick),
           ...(stepError !== undefined ? { error: stepError } : {}),
         }
       : value;

@@ -12,7 +12,7 @@ This document is `agent/prompt.md` in the devtools app, and it follows the share
 
 ## Core Workflow
 
-1. `query("project")` — confirm a project is active: test for a project object with an `id` (the no-project trap is in the state key's own description).
+1. `query("project")` — which project is active, if any: it may be one an earlier task left open, so compare its `id` or `origin` with what you were asked to work on. Its files are `files/list`.
 2. `command({ command: "project/create", params: { name } })` — or `"project/open"` with `{ id }`, or `"project/cloneApp"` with `{ appId }`.
 3. Write files (the `app-structure` and `bundled-libraries` topics cover layout and imports).
 4. `command({ command: "build/compile", timeoutMs: 60000 })` — type checks *and* builds in one call. Between edits, `build/typecheck` is the cheaper check: no build, and the preview keeps its state.

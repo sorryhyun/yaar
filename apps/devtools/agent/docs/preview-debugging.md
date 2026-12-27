@@ -61,7 +61,9 @@ see, `state:` is still the place.
 **Break the call with `preview/faults`, not by patching `window.fetch` from `preview/eval`.** An
 eval-installed wrapper dies on the next reload, so it never reaches the calls the app makes while
 booting, the "first load fails" case. `preview/open` and `build/compile` say `FAULTS ACTIVE` while
-any rule is set: clear them (`rules: []`) before you trust a failure you see. What rules catch and
+any rule is set: clear them (`rules: []`) before you trust a failure, or a result, you see. When an
+API is down or rate-limited, `kind: 'respond'` mocks its answer; it is also how a status branch
+(`res.status === 429`) gets reached, since `fail` makes the fetch throw. What rules catch and
 how they persist is in the command's own description.
 
 ### When a probe surprises you

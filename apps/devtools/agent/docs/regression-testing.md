@@ -77,9 +77,12 @@ A JSON file in the project, `src/test/regression.json` by default, under `src/` 
 - `group` — steps sharing a group re-run together via the `groups` param. Make each group
   self-contained: build its own fixture first (`replace: true`-style), depend on nothing
   before it. Ungrouped steps are global setup and run in every filtered run.
-- `pick` — dot-paths into the result (`"saved.verts"`, `"meshes.0.name"`); only these are
-  recorded. A path that resolves to nothing records `"<missing>"`, so a field that
-  *disappears* fails the row instead of vanishing from the comparison.
+- `pick` — dot-paths into the result (`"saved.verts"`, `"meshes.0.name"`, `"meshes.length"`);
+  only these are recorded. `*` is every element of an array: `"meshes.*.name"` is the list of
+  names, `"*.id"` the ids of a result that is itself an array. A path that resolves to nothing
+  records `"<missing>"`, so a field that *disappears* fails the row instead of vanishing from
+  the comparison; under `*`, an element lacking the field keeps its place as `"<missing>"`.
+  `preview/query` and `preview/command` take the same `pick`.
 - `record: false` — run the step, keep its result out of the baseline. **A step marked this
   way must succeed** (below).
 - `timeoutMs` — per step, for a command that legitimately runs long.

@@ -60,6 +60,15 @@
       }
     },
     {
+      "label": "project state is totals, not a tree",
+      "value": {
+        "binaryBytes": 0,
+        "fileCount": 5,
+        "files": "<missing>",
+        "origin": "new"
+      }
+    },
+    {
       "label": "no nested preview",
       "value": {
         "open": false,

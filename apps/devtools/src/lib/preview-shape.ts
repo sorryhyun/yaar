@@ -55,6 +55,47 @@ export function pickFields(
 }
 
 /**
+ * What a `pick` path that resolves to nothing reads as. A named marker rather than `null`,
+ * because "the field is null" and "the field is gone" are different answers.
+ */
+export const MISSING = '<missing>';
+
+/** Tells an unresolved path apart from a value that happens to spell the marker. */
+const UNRESOLVED = Symbol('unresolved');
+
+function resolveSegments(value: unknown, segments: string[]): unknown {
+  if (segments.length === 0) return value === undefined ? UNRESOLVED : value;
+  const [seg, ...rest] = segments;
+  if (value === null || typeof value !== 'object') return UNRESOLVED;
+  if (seg === '*' && Array.isArray(value)) {
+    const each = value.map((v) => resolveSegments(v, rest));
+    if (each.length > 0 && each.every((v) => v === UNRESOLVED)) return UNRESOLVED;
+    return each.map((v) => (v === UNRESOLVED ? MISSING : v));
+  }
+  if (!Object.prototype.hasOwnProperty.call(value, seg)) return UNRESOLVED;
+  return resolveSegments((value as Record<string, unknown>)[seg], rest);
+}
+
+/**
+ * The `pick` of `preview/query`, `preview/command` and `preview/script`: a value projected
+ * down to dot-paths, keyed by path as written.
+ *
+ * `meshes.0.name` indexes, `meshes.length` counts, and `*` steps into every element of an
+ * array, so `papers.*.id` is the list of ids. The list keeps one entry per element, with
+ * `MISSING` where an element lacks the field, so two `*` paths line up by index. A path
+ * nothing matched is `MISSING` itself; an empty array is `[]`. On an object `*` is an
+ * ordinary key.
+ */
+export function pickPaths(value: unknown, paths: string[]): Record<string, unknown> {
+  return Object.fromEntries(
+    paths.map((path) => {
+      const found = resolveSegments(value, path.split('.'));
+      return [path, found === UNRESOLVED ? MISSING : found];
+    }),
+  );
+}
+
+/**
  * The inner wait a command was asked for. `waitMs` wins over the older `timeoutMs` param:
  * a direct verb call to a command URI spends the payload's `timeoutMs` as the host wait, so
  * only `waitMs` can set the inner one apart from it.

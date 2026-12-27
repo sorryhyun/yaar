@@ -23,7 +23,7 @@ import {
   summarizeProposal,
 } from '../services/worker';
 import { previewWindowIsOpen } from '../services';
-import { resolveCompileStatus } from '../lib';
+import { fileTotals, resolveCompileStatus } from '../lib';
 
 export { projectCommands } from './projects';
 export { fileCommands } from './files';
@@ -44,25 +44,14 @@ export { audioCommands } from './audio';
 export const devtoolsState = {
   project: {
     description:
-      'Active project and its file tree. `files` has { path, lines, bytes } per text file, ' +
-      '{ path, bytes } per binary, { path, isDirectory: true } per directory; dist/ and empty ' +
-      'directories are left out (files/list shows those). Null with no project open. Summing ' +
-      'binary `bytes` checks the 5MB inlined-asset limit before the compiler warns.',
+      'The active project as { id, name, lastModified, origin, fileCount, lines, bytes, ' +
+      'binaryBytes }, or null with no project open. It may be one an earlier task left open. ' +
+      '`origin` as in projectList. The totals leave out dist/; `binaryBytes` against the 5MB ' +
+      'inlined-asset limit shows an overrun before the compiler warns. The file tree is ' +
+      'files/list.',
     get: () => {
       const proj = activeProject();
-      if (!proj) return null;
-      return {
-        ...proj,
-        files: files().map((f) =>
-          f.isDirectory
-            ? { path: f.path, isDirectory: true as const }
-            : {
-                path: f.path,
-                ...(f.lines !== undefined ? { lines: f.lines } : {}),
-                ...(f.bytes !== undefined ? { bytes: f.bytes } : {}),
-              },
-        ),
-      };
+      return proj ? { ...proj, ...fileTotals(files()) } : null;
     },
   },
   projectList: {

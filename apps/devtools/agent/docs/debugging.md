@@ -9,7 +9,8 @@ audience: both
 ### Look, cheapest first
 
 1. **`preview/query`** with no `stateKey`: state, rendered text, console tail and what changed.
-   If state is large, `sizes: true` first, then `keys`. State disagreeing with the render is a
+   If state is large, `sizes: true` first, then `keys`; for a few fields of one big value,
+   `stateKey` with `pick` (`["*.id"]` on an array state). State disagreeing with the render is a
    reactivity bug (the `solid-gotchas` topic).
 2. **`preview/console`** with `levels: ["error", "warn"]` when the tail was not enough. A broken
    asset shows here as `[resource] failed to load`, and nowhere else.

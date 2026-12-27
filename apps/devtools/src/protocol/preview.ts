@@ -17,7 +17,7 @@ import {
   runPreviewScript,
   samplePreviewState,
 } from '../services';
-import { innerWaitMs } from '../lib';
+import { innerWaitMs, pickPaths } from '../lib';
 import { imageBlocks, imagesFromReadResult, type ReadBlock } from './read-blocks';
 
 const CAPTURE_TOO_LARGE = 'ask the command for a smaller capture';
@@ -36,6 +36,15 @@ function liftImages(label: string, result: unknown): { data: unknown; blocks: Re
     data: (result as { data?: unknown }).data,
     blocks: imageBlocks(label, withImages.images, CAPTURE_TOO_LARGE),
   };
+}
+
+/** A `pick` param as paths, or undefined when absent. `where` names the step in a refusal. */
+function pickParam(value: unknown, where = ''): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0 || value.some((p) => typeof p !== 'string')) {
+    throw new AppCommandError(`${where}pick must be a non-empty array of path strings.`);
+  }
+  return value as string[];
 }
 
 const asText = (value: unknown): string =>
@@ -184,10 +193,10 @@ export const previewCommands = {
   }),
   'preview/faults': defineAppCommand({
     description:
-      "Make the preview's own verb and cross-origin fetch calls fail, stall or hang, to " +
-      'exercise error and loading paths. `rules` replaces the whole list ([] clears it); ' +
+      "Make the preview's own verb and cross-origin fetch calls fail, stall, hang or answer " +
+      'with a mocked response, to exercise error, loading and success paths. `rules` replaces the whole list ([] clears it); ' +
       'omit it to read the rules back with how many calls each has caught — 0 hits means ' +
-      'the app never made the call you meant to break. Rules are enforced by the server, so ' +
+      'the app never made the call you meant to catch. Rules are enforced by the server, so ' +
       'they survive reloads and every compile, and catch the calls an app makes while it ' +
       "boots. Same-origin relative fetches and the app agent's own calls are not covered.",
     params: {
@@ -196,8 +205,9 @@ export const previewCommands = {
         rules: {
           type: 'array',
           description:
-            'First matching rule wins. Each: { match, kind, verbs?, status?, error?, ' +
-            'retryable?, delayMs?, times? }.',
+            'First matching rule wins. Each: { match, kind, verbs?, delayMs?, times? }, plus ' +
+            'status?, error?, retryable? for fail, and body?, status?, statusText?, headers?, ' +
+            'bodyEncoding? for respond.',
           items: {
             type: 'object',
             properties: {
@@ -211,18 +221,40 @@ export const previewCommands = {
               },
               kind: {
                 type: 'string',
-                enum: ['fail', 'delay', 'hang'],
+                enum: ['fail', 'delay', 'hang', 'respond'],
                 description:
-                  'fail: the call errors the way a real failure does. delay: it runs ' +
+                  'fail: the call throws, the way an unreachable server does. delay: it runs ' +
                   'after delayMs. hang: it never answers until the app gives up (capped ' +
-                  'at 240s).',
+                  'at 240s). respond: it answers with `body` and nothing real is called; to ' +
+                  'reach an `if (res.status === 429)` branch use this with status 429, not ' +
+                  'fail. Subscriptions and shared values are never mocked.',
               },
               verbs: {
                 type: 'array',
                 items: { type: 'string', enum: ['describe', 'read', 'list', 'invoke', 'delete'] },
                 description: 'yaar:// rules only: catch just these verbs.',
               },
-              status: { type: 'number', description: 'fail: HTTP status, 400-599.' },
+              status: {
+                type: 'number',
+                description:
+                  'fail: HTTP status, 400-599. respond to a fetch: 200-599, default 200.',
+              },
+              body: {
+                description:
+                  'respond: what a verb call resolves to, or the response body of a fetch — a ' +
+                  'string as is, anything else as JSON.',
+              },
+              statusText: { type: 'string', description: 'respond to a fetch.' },
+              headers: {
+                type: 'object',
+                description:
+                  'respond to a fetch: string values. A JSON body sets content-type itself.',
+              },
+              bodyEncoding: {
+                type: 'string',
+                enum: ['base64'],
+                description: 'respond to a fetch: `body` is base64 of the bytes.',
+              },
               error: { type: 'string', description: 'fail: the error message the app sees.' },
               retryable: {
                 type: 'boolean',
@@ -232,11 +264,11 @@ export const previewCommands = {
               },
               delayMs: {
                 type: 'number',
-                description: 'Required for delay. On fail, how long to stall first.',
+                description: 'Required for delay. On fail and respond, how long to stall first.',
               },
               times: {
                 type: 'number',
-                description: 'Stop after this many hits — times: 1 breaks only the first call.',
+                description: 'Stop after this many hits — times: 1 catches only the first call.',
               },
             },
             required: ['match', 'kind'],
@@ -290,6 +322,15 @@ export const previewCommands = {
             '`stateKey`: return only these top-level fields of its value — a field it lacks ' +
             'is an error naming the ones it has.',
         },
+        pick: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'With `stateKey`, instead of `keys`: return only these dot-paths into its value, as ' +
+            '{ path: value }. "saved.id", "rows.0.id", "rows.length"; `*` is every element of an ' +
+            'array, so "*.id" on an array state is [id, id, …], index-aligned between paths. ' +
+            'Whatever a path does not find reads "<missing>".',
+        },
         sampleEveryMs: {
           type: 'number',
           description:
@@ -319,14 +360,20 @@ export const previewCommands = {
     },
     run: async (p) => {
       const keys = Array.isArray(p.keys) ? p.keys.map((k) => String(k)) : undefined;
+      const pick = pickParam(p.pick);
+      if (pick && p.stateKey === undefined) {
+        throw new AppCommandError('pick narrows one key: pass `stateKey` too.');
+      }
+      if (pick && keys) throw new AppCommandError('Pass `keys` or `pick`, not both.');
+      const narrow = { ...(keys ? { fields: keys } : {}), ...(pick ? { pick } : {}) };
       const sampling = p.sampleEveryMs !== undefined || p.durationMs !== undefined;
       if (p.stateKey !== undefined) {
         const stateKey = String(p.stateKey);
-        if (!sampling) return await queryPreviewState(stateKey, keys);
+        if (!sampling) return await queryPreviewState(stateKey, narrow);
         return await samplePreviewState(stateKey, {
           everyMs: Number(p.sampleEveryMs),
           durationMs: Number(p.durationMs),
-          ...(keys ? { fields: keys } : {}),
+          ...narrow,
           ...(p.series === true ? { series: true } : {}),
         });
       }
@@ -385,6 +432,13 @@ export const previewCommands = {
       properties: {
         command: { type: 'string', description: 'Command name' },
         params: { type: 'object', description: 'Command parameters' },
+        pick: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Return only these dot-paths into the result, as `pick` on preview/query does. With ' +
+            '`batch`, set it on each step. Images in a result always come back.',
+        },
         batch: {
           type: 'array',
           description:
@@ -392,6 +446,15 @@ export const previewCommands = {
             'result }], stopped? } — a failing step carries `error` in place of `result`, ' +
             'nothing after it runs, and `stopped` says so. For setup sequences (mute these ' +
             'tracks, set that mix) that would otherwise be one call each.',
+          items: {
+            type: 'object',
+            properties: {
+              command: { type: 'string' },
+              params: { type: 'object' },
+              pick: { type: 'array', items: { type: 'string' } },
+            },
+            required: ['command'],
+          },
         },
         keepGoing: {
           type: 'boolean',
@@ -399,14 +462,6 @@ export const previewCommands = {
             'With `batch`: run every step whatever fails and report the count as `failed`. ' +
             'For probing several bad inputs in one call. Steps share one app, so an earlier ' +
             'step can leave state a later one sees.',
-          items: {
-            type: 'object',
-            properties: {
-              command: { type: 'string' },
-              params: { type: 'object' },
-            },
-            required: ['command'],
-          },
         },
         waitMs: {
           type: 'number',
@@ -437,19 +492,27 @@ export const previewCommands = {
         if (!Array.isArray(p.batch) || p.batch.length === 0) {
           throw new AppCommandError('batch must be a non-empty array of { command, params }.');
         }
+        if (p.pick !== undefined) {
+          throw new AppCommandError('With `batch`, put `pick` on each step it applies to.');
+        }
+        const batch = p.batch as { command?: unknown; params?: unknown; pick?: unknown }[];
+        // Read before the first step runs, so a malformed one cannot leave a half-run batch.
+        const picks = batch.map((step, i) => pickParam(step?.pick, `batch step ${i + 1}: `));
         const keepGoing = p.keepGoing === true;
         const steps: { command: string; result?: unknown; error?: string }[] = [];
         const images: ReadBlock[] = [];
         // Steps stay one JSON block; a step's images follow it, labelled with its number.
         const done = (value: object) =>
           images.length > 0 ? [{ type: 'text', text: asText(value) }, ...images] : value;
-        for (const step of p.batch as { command?: unknown; params?: unknown }[]) {
+        for (const [i, step] of batch.entries()) {
           const command = String(step?.command ?? '');
           try {
             const result = await send(command, step?.params);
             const lifted = liftImages(`step ${steps.length + 1}: ${command}`, result);
             if (lifted) images.push(...lifted.blocks);
-            steps.push({ command, result: lifted ? lifted.data : result });
+            const value = lifted ? lifted.data : result;
+            const pick = picks[i];
+            steps.push({ command, result: pick ? pickPaths(value, pick) : value });
           } catch (err) {
             steps.push({ command, error: errMsg(err) });
             if (keepGoing) continue;
@@ -468,6 +531,7 @@ export const previewCommands = {
       if (typeof p.command !== 'string' || !p.command) {
         throw new AppCommandError('command is required (or pass `batch`).');
       }
+      const pick = pickParam(p.pick);
       let result: unknown;
       try {
         result = await send(p.command, p.params);
@@ -475,11 +539,11 @@ export const previewCommands = {
         throw new AppCommandError(`Preview command failed: ${errMsg(err)}`);
       }
       const lifted = liftImages(p.command, result);
-      if (!lifted) return result;
+      const value = lifted ? lifted.data : result;
+      const shown = pick ? pickPaths(value, pick) : value;
+      if (!lifted) return shown;
       const lead =
-        lifted.data === undefined || lifted.data === ''
-          ? []
-          : [{ type: 'text', text: asText(lifted.data) }];
+        shown === undefined || shown === '' ? [] : [{ type: 'text', text: asText(shown) }];
       return [...lead, ...lifted.blocks];
     },
   }),
