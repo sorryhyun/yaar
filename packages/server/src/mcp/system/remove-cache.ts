@@ -1,7 +1,7 @@
 /**
  * `remove_cache` — the agent-facing half of self cache management
- * (`ENABLE_SELF_CACHE_MANAGEMENT=1`). The mechanism, and why a removal only lands on the
- * next turn, is `providers/claude/self-cache.ts`; this file is the tool's wording.
+ * (`ENABLE_SELF_CACHE_MANAGEMENT=1`). The mechanism, and why a removal lands after the
+ * call rather than in it, is `providers/claude/self-cache.ts`; this file is the wording.
  */
 
 import type { McpServer } from '@modelcontextprotocol/server';
@@ -39,9 +39,10 @@ export function registerSelfCacheTools(server: McpServer): void {
         "tool's own calls and results are not counted, and neither is anything in the message " +
         'you call it from — the result of a call made alongside this one is not addressable ' +
         'yet. Call with no indices to list recent items with their sizes.\n\n' +
-        'A removal takes effect at the start of your next turn — the rest of this turn still ' +
-        'sees everything — and leaves a one-line marker where the item was. Everything after ' +
-        'the earliest removed item is then re-read at full price instead of from cache, so use ' +
+        'A removal takes effect once the calls in this message have finished, before your next ' +
+        'step, and leaves a one-line marker where the item was; you then carry on with the same ' +
+        'task. Note down anything you still need from an item before removing it. Everything ' +
+        'after the earliest removed item is re-read at full price instead of from cache, so use ' +
         'this on a large item you no longer need, soon after it arrives; do not use it to tidy ' +
         'small or old items.',
       inputSchema: strictInput({
@@ -68,7 +69,7 @@ export function registerSelfCacheTools(server: McpServer): void {
       if (plan.scheduled.length > 0) {
         const tokens = plan.scheduled.reduce((sum, { item }) => sum + item.tokens, 0);
         parts.push(
-          `Scheduled for removal at the start of your next turn (${formatTokens(tokens)}):\n` +
+          `Queued for removal before your next step (${formatTokens(tokens)}):\n` +
             formatItems(plan.scheduled),
         );
       }
@@ -85,7 +86,7 @@ export function registerSelfCacheTools(server: McpServer): void {
             : 'Nothing removable in context yet.',
         );
         if (plan.pendingCount > 0) {
-          parts.push(`${plan.pendingCount} item(s) already scheduled for removal.`);
+          parts.push(`${plan.pendingCount} item(s) already queued for removal.`);
         }
       }
       return ok(parts.join('\n\n'));

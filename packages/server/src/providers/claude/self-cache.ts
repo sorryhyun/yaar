@@ -5,18 +5,23 @@
  * The Agent SDK can cut a conversation's tail (`resumeSessionAt`, `forkSession`'s
  * `upToMessageId`) but not take something out of the middle, and a running CLI holds
  * its history in memory with no control request to edit it. So a removal is two steps
- * with a turn boundary between them:
+ * with a process restart between them:
  *
  * 1. **Plan** — the `remove_cache` tool, mid-turn. Reads the transcript, resolves the
  *    positions the agent named to stable keys, and queues them. Nothing changes yet.
- * 2. **Apply** — the provider, before the agent's next turn. With the process closed:
- *    fork the session, replace the queued items with markers in the fork, and open the
- *    next turn on it. The original transcript is never written to, so a fork that will
- *    not resume costs nothing — the provider falls back to the original id.
+ * 2. **Apply** — the provider, as soon as that step's tool calls are done. A
+ *    `PostToolBatch` hook stops the CLI; with the process closed, fork the session,
+ *    replace the queued items with markers in the fork, and continue the same turn on it
+ *    with {@link SELF_CACHE_CONTINUE}. The original transcript is never written to, so a
+ *    fork that will not resume costs nothing — the provider falls back to the original id.
+ *    Removals the hook could not act on (Remote Control on, the turn interrupted) are
+ *    applied the same way before the agent's next turn.
  *
- * The cost the tool description warns about is real: the edit changes the prompt from
- * the earliest removed item on, so everything after it is written to the prompt cache
- * again rather than read from it.
+ * The edit changes the prompt from the earliest removed item on: what is before it is
+ * still read from the prompt cache, and only what follows is written again. That is why
+ * applying at once beats waiting for the turn to end — the tail only grows. The pause is
+ * under a second (measured live on SDK 0.3.354: ~0.9 s from the tool's result to the
+ * continuation, about half of it closing the old process).
  */
 
 import { existsSync } from 'fs';
@@ -35,6 +40,15 @@ import {
 } from './context-items.js';
 
 const log = createLogger('SelfCache');
+
+/**
+ * What the agent is sent to pick its turn up again. True of the original conversation as
+ * well, which is where it goes if the rewritten one will not resume.
+ */
+export const SELF_CACHE_CONTINUE =
+  '<system-reminder>The turn was paused to process your remove_cache call. This is not a ' +
+  'new request: continue the task from where you stopped, without repeating finished steps ' +
+  'or mentioning the pause.</system-reminder>';
 
 const isOwnTool = (toolName: string): boolean => toolName.endsWith(`__${REMOVE_CACHE_TOOL}`);
 
@@ -108,12 +122,12 @@ export type RemovalPlan =
       scheduled: IndexedItem[];
       /** Positions asked for that name nothing. */
       missing: number[];
-      /** Everything queued for the next turn, this call included. */
+      /** Everything queued and not yet applied, this call included. */
       pendingCount: number;
     };
 
 /**
- * Resolve positions to items and queue them for the agent's next turn. With no
+ * Resolve positions to items and queue them for removal. With no
  * positions, only lists what could be removed.
  */
 export async function planRemoval(

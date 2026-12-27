@@ -42,6 +42,7 @@ import {
   forgetAgent,
   hasPendingRemovals,
   noteAgentSession,
+  SELF_CACHE_CONTINUE,
 } from './self-cache.js';
 import { type ImageMediaType, parseDataUrl } from '@yaar/lib/image';
 import { createLogger } from '../../observability/log.js';
@@ -167,6 +168,12 @@ function logResultError(mapped: StreamMessage): void {
   log.error('SDK error', { error: mapped.error, code: mapped.errorCode });
 }
 
+/** Whether a frame is the `result` of a turn that a hook of ours stopped. */
+function stoppedByHook(msg: unknown): boolean {
+  const f = msg as { type?: string; terminal_reason?: string };
+  return f.type === 'result' && f.terminal_reason === 'hook_stopped';
+}
+
 /** The conversation id an SDK frame names. Nearly every frame names one. */
 function frameSessionId(msg: unknown): string | undefined {
   if (msg && typeof msg === 'object' && 'session_id' in msg && typeof msg.session_id === 'string') {
@@ -234,6 +241,19 @@ interface PersistentSession {
   pumpError: unknown;
 }
 
+/**
+ * A running turn being moved onto its rewritten conversation: from the hook that stops
+ * the CLI until the continuation is in flight on the new process. In between there is no
+ * turn on any stream for a steer or an interrupt to act on, so both go through this.
+ */
+interface SelfCacheCut {
+  /** Somebody stopped the agent meanwhile; do not continue. */
+  cancelled: boolean;
+  /** Resolves when the continuation's turn has begun, or the turn is over instead. */
+  settled: Promise<void>;
+  settle: () => void;
+}
+
 export class ClaudeSessionProvider implements AITransport {
   readonly name = 'claude';
   readonly providerType: ProviderType = 'claude';
@@ -255,6 +275,9 @@ export class ClaudeSessionProvider implements AITransport {
   private reopenDelayMs = REMOTE_REOPEN_MS;
   /** Prompts YAAR pushed, so the prompt hook leaves them alone. Oldest first. */
   private ownPrompts: string[] = [];
+  private selfCacheCut: SelfCacheCut | null = null;
+  /** Steers pushed during the current turn, by uuid — see `unansweredSteers`. */
+  private readonly steers = new Map<string, string>();
 
   async isAvailable(): Promise<boolean> {
     return isCliAvailable(...getClaudeSpawnArgs());
@@ -282,8 +305,49 @@ export class ClaudeSessionProvider implements AITransport {
     sdkOptions.hooks = {
       ...sdkOptions.hooks,
       UserPromptSubmit: [{ hooks: [this.promptHook] }],
+      ...(isSelfCacheManagementEnabled() && options.agentId
+        ? { PostToolBatch: [{ hooks: [this.selfCacheHook(options.agentId)] }] }
+        : {}),
     };
     return sdkOptions;
+  }
+
+  /**
+   * Stop the CLI once the step that called `remove_cache` is done, so the removal can be
+   * applied now rather than at the agent's next turn (`runPersistentTurn` picks the turn
+   * up from the resulting `hook_stopped`). `PostToolBatch` and not an interrupt: it fires
+   * after every parallel call has its result and before the next model request, so nothing
+   * is cut off and the transcript ends on a complete step.
+   */
+  private selfCacheHook(agentId: string): HookCallback {
+    return async (input) => {
+      if (input.hook_event_name !== 'PostToolBatch') return {};
+      if (this.remote || !hasPendingRemovals(agentId)) return {};
+      if (!this.persistentSession?.turns.active) return {};
+      if (!this.selfCacheCut) {
+        let settle!: () => void;
+        const settled = new Promise<void>((resolve) => {
+          settle = resolve;
+        });
+        this.selfCacheCut = { cancelled: false, settled, settle };
+      }
+      return { continue: false, stopReason: 'remove_cache' };
+    };
+  }
+
+  private settleSelfCacheCut(): void {
+    this.selfCacheCut?.settle();
+    this.selfCacheCut = null;
+  }
+
+  /**
+   * The steers a stopped turn's `result` does not claim. The CLI had them queued and never
+   * showed them to the model, and its queue goes with the process — so the continuation
+   * has to carry them, or a message the caller was told had landed is lost.
+   */
+  private unansweredSteers(result: unknown): string[] {
+    const answered = (result as { user_message_uuids?: string[] }).user_message_uuids ?? [];
+    return [...this.steers].filter(([uuid]) => !answered.includes(uuid)).map(([, text]) => text);
   }
 
   /**
@@ -392,6 +456,10 @@ export class ClaudeSessionProvider implements AITransport {
    *    identity check catches a stream closed and reopened underneath us.
    */
   async steer(content: string): Promise<boolean> {
+    // Mid-cut the stream is about to be replaced: wait for the one the turn goes on with.
+    if (this.selfCacheCut) {
+      await withDeadline(this.selfCacheCut.settled, STEER_TURN_START_MS).catch(() => {});
+    }
     const session = this.persistentSession;
     if (!session) return false;
     // A claude.ai turn is running and no YAAR turn is: it is the turn there is to steer.
@@ -407,9 +475,13 @@ export class ClaudeSessionProvider implements AITransport {
       if (target.reason === 'timeout') log.warn('steer: turn never started; not steering');
       return false;
     }
+    // A cut that began while we waited is about to discard this stream's queue.
+    if (this.selfCacheCut) return this.steer(content);
     if (this.persistentSession !== session) return false;
 
-    this.send(session, content);
+    const uuid = randomUUID();
+    this.steers.set(uuid, content);
+    this.send(session, content, uuid);
     return true;
   }
 
@@ -519,6 +591,9 @@ export class ClaudeSessionProvider implements AITransport {
     const rewrittenFrom = resumeSession;
     const rewritten = await this.rewriteForSelfCache(resumeSession, options);
     if (rewritten) resumeSession = rewritten;
+    // Stopped (or disposed) while the stream was down for a mid-turn removal: opening the
+    // next one would carry on a turn nobody is waiting for.
+    if (this.selfCacheCut?.cancelled) return;
     // The fork stands in for the conversation the turn named, so it is what is pinned.
     const pinnedSessionId = rewritten ?? namedSessionId(options.conversation);
     const existing = this.persistentSession;
@@ -551,6 +626,8 @@ export class ClaudeSessionProvider implements AITransport {
     // Steering waits for `turn.start()`, not for this: the turn is in flight from
     // here, but its own message is not on the wire until after the MCP gate below.
     const turn = session.turns.begin();
+    this.steers.clear();
+    this.settleSelfCacheCut();
     let messageCount = 0;
     // One tracker per turn — the stream outlives the turn, the accumulator must not.
     const turnUsage = new TurnUsageTracker();
@@ -676,6 +753,26 @@ export class ClaudeSessionProvider implements AITransport {
           return;
         }
 
+        // `selfCacheHook` stopped the CLI to apply a removal. The turn is not over: go on
+        // with it on the rewritten conversation, which `rewriteForSelfCache` makes on the
+        // way in. What is sent is a continuation and not the turn's own message, so a
+        // rewrite that will not resume falls back to the original without redoing work.
+        const cut = this.selfCacheCut;
+        if (cut && stoppedByHook(msg)) {
+          const sessionId = frameSession ?? this.sessionId ?? undefined;
+          if (!cut.cancelled && sessionId) {
+            // The stopped half's cost and remaining tokens ride its terminal.
+            if (mapped.type === 'complete') yield { ...mapped, type: 'usage' };
+            const content = [SELF_CACHE_CONTINUE, ...this.unansweredSteers(msg)].join('\n\n');
+            yield* this.executeQuery(content, sessionId, {
+              ...options,
+              conversation: { kind: 'continue', sessionId },
+            });
+          }
+          if (cut.cancelled) yield* endTurn(mapped, messageCount);
+          return;
+        }
+
         escapeRetry.track(mapped);
         // 'complete'/'error' map the SDK result message: the turn is over but
         // the stream stays open for the next one.
@@ -696,6 +793,7 @@ export class ClaudeSessionProvider implements AITransport {
       }
     } finally {
       if (inbox) session.router.closeTurn(inbox);
+      this.settleSelfCacheCut();
       // Also wakes a steer still waiting on a turn that ended, or that never
       // started at all (the MCP gate threw): it refuses rather than holding the
       // caller for the full deadline.
@@ -704,8 +802,8 @@ export class ClaudeSessionProvider implements AITransport {
   }
 
   /**
-   * Apply the removals this agent queued with `remove_cache` during an earlier turn
-   * (see `self-cache.ts`). Returns the id of the rewritten conversation the turn
+   * Apply the removals this agent queued with `remove_cache`, earlier in this turn or in
+   * a previous one (see `self-cache.ts`). Returns the id of the rewritten conversation the turn
    * should resume instead, or undefined to carry on unchanged.
    *
    * Closes the stream first — the edit is to a transcript the process is still
@@ -1022,6 +1120,19 @@ export class ClaudeSessionProvider implements AITransport {
    * mints belongs to a stream, and closing the stream aborted it.
    */
   async interrupt(): Promise<InterruptReceipt> {
+    const cut = this.selfCacheCut;
+    if (cut) {
+      // The CLI is already stopped, or on its way there; what has to be stopped is our
+      // own continuation. The turn's end settles the cut.
+      cut.cancelled = true;
+      try {
+        await withDeadline(cut.settled, INTERRUPT_SETTLE_MS);
+        return { outcome: 'acknowledged' };
+      } catch {
+        await this.closePersistentSession();
+        return { outcome: 'escalated' };
+      }
+    }
     const session = this.persistentSession;
     if (!session) return { outcome: 'idle' };
     if (!session.turns.active && session.router.detachedActive) {
@@ -1069,6 +1180,7 @@ export class ClaudeSessionProvider implements AITransport {
 
   async dispose(): Promise<void> {
     this.disposed = true;
+    if (this.selfCacheCut) this.selfCacheCut.cancelled = true;
     this.remote = null;
     if (this.reopenTimer) {
       clearTimeout(this.reopenTimer);

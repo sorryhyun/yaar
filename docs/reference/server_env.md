@@ -134,29 +134,29 @@ and they are replaced by a one-line marker. Called with no positions it lists wh
 addressable, with sizes. Off, the tool is neither registered nor named in any turn's tool list.
 
 It is off by default because of how it has to work. The Agent SDK can cut a conversation's tail
-but not take an item out of the middle, and a running CLI holds its history in memory. So a
-removal is queued by the tool and applied **before the agent's next turn**: the provider closes
-the stream, forks the session (`forkSession`), rewrites the fork's transcript, and resumes on
-it. Three consequences worth knowing before turning it on:
+but not take an item out of the middle, and a running CLI holds its history in memory. So the
+tool only queues a removal, and the provider applies it **as soon as that step's tool calls are
+done**: a `PostToolBatch` hook stops the CLI, the provider forks the session (`forkSession`),
+rewrites the fork's transcript, resumes on it and tells the agent to continue. To the user it is
+still one turn. Two consequences worth knowing before turning it on:
 
 - **It edits the CLI's transcript**, a format the SDK does not publish. `claude-self-cache.test.ts`
   runs a real fork to catch the part an SDK bump could break — a fork must keep tool_use ids and
   API message ids — but a format change can still land between releases. The original
   transcript is never written to, and a rewritten conversation that fails before the model
   answers falls back to it.
-- **It costs a process restart and a cache write.** The turn after a removal reopens the CLI
-  (as a prompt or tool-set change does), and everything after the earliest removed item is
-  written to the prompt cache again instead of read from it. It pays off on a large item
-  dropped soon after it arrived, not on tidying.
-- **It does nothing within a turn.** A long turn that reads fifty files is as large as it was;
-  the removal lands on the turn after.
+- **It costs a process restart and a partial cache write.** The restart pauses the turn for
+  about a second. Everything before the earliest removed item is still
+  read from the prompt cache; everything after it is written again. So it pays off on a large
+  item dropped soon after it arrived, not on tidying old ones.
 
 The marker is deliberate: deleting a tool call and its result outright left the agent no trace
 of having read anything, and it made the same call again. Codex agents see the tool listed in
 the `system` namespace while the flag is on (Codex does not filter tools per thread) and get a
 refusal from it; nothing is edited. The session agent connects `system` too and can use it.
 While Remote Control is on, queued removals wait — claude.ai is attached to the conversation by
-id, and a fork would leave it behind.
+id, and a fork would leave it behind. They are applied before the first turn after it is off, as
+are removals whose turn was interrupted.
 
 **Source:** `packages/server/src/providers/claude/self-cache.ts`, `packages/server/src/providers/claude/context-items.ts`, `packages/server/src/mcp/system/remove-cache.ts`
 
