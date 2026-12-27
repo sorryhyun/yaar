@@ -1,5 +1,5 @@
 /**
- * Self cache management (`ENABLE_SELF_CACHE_MANAGEMENT=1`).
+ * Self cache management (on unless `ENABLE_SELF_CACHE_MANAGEMENT=0`).
  *
  * Two halves, both against a transcript on disk shaped like the CLI's:
  *
@@ -305,13 +305,14 @@ describe('the flag', () => {
     delete process.env.ENABLE_SELF_CACHE_MANAGEMENT;
   });
 
-  it('offers the tool to Claude monitor and app agents only while it is on', () => {
+  it('offers the tool to Claude monitor and app agents unless it is turned off', () => {
+    process.env.ENABLE_SELF_CACHE_MANAGEMENT = '0';
     expect(getMonitorTurnOptions('claude').allowedTools).not.toContain('mcp__system__remove_cache');
     expect(withSelfCacheTool({ allowedTools: ['mcp__app__query'] }, 'app').allowedTools).toEqual([
       'mcp__app__query',
     ]);
 
-    process.env.ENABLE_SELF_CACHE_MANAGEMENT = '1';
+    delete process.env.ENABLE_SELF_CACHE_MANAGEMENT;
     expect(getMonitorTurnOptions('claude').allowedTools).toContain('mcp__system__remove_cache');
     expect(withSelfCacheTool({ allowedTools: ['mcp__app__query'] }, 'app').allowedTools).toEqual([
       'mcp__app__query',
@@ -320,7 +321,6 @@ describe('the flag', () => {
   });
 
   it('leaves a Codex turn without a tool list', () => {
-    process.env.ENABLE_SELF_CACHE_MANAGEMENT = '1';
     expect(getMonitorTurnOptions('codex').allowedTools).toBeUndefined();
   });
 });

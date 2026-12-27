@@ -56,7 +56,7 @@ export function getMonitorTurnOptions(providerType: string): TurnOptions {
 }
 
 /**
- * Add `remove_cache` while `ENABLE_SELF_CACHE_MANAGEMENT=1`, under the namespace the
+ * Add `remove_cache` unless `ENABLE_SELF_CACHE_MANAGEMENT=0`, under the namespace the
  * agent connects — `system` for a monitor agent, `app` for an app agent. Read per turn,
  * like fable mode. A Codex turn has no tool list to add to (`allowedTools` is `undefined`
  * there) and no transcript this could edit, so it is left alone.

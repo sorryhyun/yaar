@@ -11,7 +11,7 @@
 export const SYSTEM_TOOL_NAMES = ['mcp__system__reload_cached'] as const;
 
 /**
- * The self-cache tool (`ENABLE_SELF_CACHE_MANAGEMENT=1`). Registered in two namespaces
+ * The self-cache tool (on unless `ENABLE_SELF_CACHE_MANAGEMENT=0`). Registered in two namespaces
  * because a monitor agent connects `system` and an app agent connects `app`; neither
  * connects the other's. Not in `SYSTEM_TOOL_NAMES`: that list is unconditional, and
  * this is added per turn (`agents/profiles/turn-options.ts`) only while the flag is on.

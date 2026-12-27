@@ -18,7 +18,7 @@ dirs.
 |---|---|---|
 | `PROVIDER` | auto-detect | Force `claude` or `codex` |
 | `FABLE` | off | `=1`: monitor agent on Fable, every other agent on Opus |
-| `ENABLE_SELF_CACHE_MANAGEMENT` | off | `=1`: Claude monitor and app agents get a `remove_cache` tool for their own context |
+| `ENABLE_SELF_CACHE_MANAGEMENT` | on | Claude monitor and app agents get a `remove_cache` tool for their own context; `=0` disables |
 | `PORT` | `8000` | Server port |
 | `MAX_AGENTS` | `10` | Global agent limit (process-wide) |
 | `CODEX_WS_PORT` | `4510` | Codex app-server WebSocket listener |
@@ -128,17 +128,17 @@ The flag is read per turn (`isFableMode()`). Under `PROVIDER=codex` every agent 
 
 ### `ENABLE_SELF_CACHE_MANAGEMENT`
 
-`=1` gives Claude monitor and app agents a `remove_cache` tool: the agent names earlier tool
+On by default. Claude monitor and app agents get a `remove_cache` tool: the agent names earlier tool
 results or its own earlier messages by position (`-1` is the most recent one before the call)
 and they are replaced by a one-line marker. Called with no positions it lists what is
-addressable, with sizes. Off, the tool is neither registered nor named in any turn's tool list.
+addressable, with sizes. With `=0` the tool is neither registered nor named in any turn's tool list.
 
-It is off by default because of how it has to work. The Agent SDK can cut a conversation's tail
+How it has to work: the Agent SDK can cut a conversation's tail
 but not take an item out of the middle, and a running CLI holds its history in memory. So the
 tool only queues a removal, and the provider applies it **as soon as that step's tool calls are
 done**: a `PostToolBatch` hook stops the CLI, the provider forks the session (`forkSession`),
 rewrites the fork's transcript, resumes on it and tells the agent to continue. To the user it is
-still one turn. Two consequences worth knowing before turning it on:
+still one turn. Two consequences worth knowing, and the reason `=0` exists:
 
 - **It edits the CLI's transcript**, a format the SDK does not publish. `claude-self-cache.test.ts`
   runs a real fork to catch the part an SDK bump could break — a fork must keep tool_use ids and

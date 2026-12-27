@@ -1,5 +1,5 @@
 /**
- * Self cache management (`ENABLE_SELF_CACHE_MANAGEMENT=1`) — an agent dropping items
+ * Self cache management (on unless `ENABLE_SELF_CACHE_MANAGEMENT=0`) — an agent dropping items
  * from its own context.
  *
  * The Agent SDK can cut a conversation's tail (`resumeSessionAt`, `forkSession`'s

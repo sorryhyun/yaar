@@ -1,6 +1,6 @@
 /**
  * `remove_cache` — the agent-facing half of self cache management
- * (`ENABLE_SELF_CACHE_MANAGEMENT=1`). The mechanism, and why a removal lands after the
+ * (on unless `ENABLE_SELF_CACHE_MANAGEMENT=0`). The mechanism, and why a removal lands after the
  * call rather than in it, is `providers/claude/self-cache.ts`; this file is the wording.
  */
 
