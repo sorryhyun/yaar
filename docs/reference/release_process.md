@@ -84,3 +84,16 @@ states the supported *floor*; the two are intentionally different numbers — th
 version CI builds with, and usually does.
 
 The floor was raised to meet the build version because the standalone exe is built with `--bytecode`, and cross-compiling that (`scripts/build/exe-bundle.js` builds all three targets from one machine) needs Bun >= 1.4.1. A later bump to `.bun-version` alone need not move the floor.
+
+### Ahead-of-time builds (`--aot`)
+
+`bun scripts/build/exe-bundle.js --target linux --aot` compiles the server to machine code instead
+of bytecode. It is opt-in and not what a release ships. On Linux x64 with Bun 1.5.0, against a
+bytecode build from the same Bun: boot to `/health` 139 → 64 ms, RSS after boot 101 → 81 MB,
+binary 278 → 286 MB, build 5 → 17 s. Neither an agent turn nor sustained load was measured.
+
+- It needs Bun >= 1.5.0, newer than `.bun-version`. The script checks, because an older Bun ignores
+  the flag instead of refusing it.
+- It cannot cross-compile, so releasing it means one runner per platform instead of the single
+  Ubuntu job that builds every target today.
+- Bun marks `--aot` experimental.

@@ -43,6 +43,21 @@ export const EMBEDDED_ASSET_DIRS = {
 } as const;
 
 /**
+ * Where `exe-bundle.js` stages those directories, relative to the repo root it builds from.
+ *
+ * Here because an `--aot` build names an embedded file by its path from the build's working
+ * directory (`dist/.exe-assets/frontend/index.html`) where a bytecode build starts at the
+ * asset directory itself (`frontend/index.html`).
+ */
+export const EXE_ASSETS_STAGING = 'dist/.exe-assets';
+
+/** An embedded file's name from its `EMBEDDED_ASSET_DIRS` directory down, in either build. */
+export function embeddedAssetKey(name: string): string {
+  const staged = `${EXE_ASSETS_STAGING}/`;
+  return name.startsWith(staged) ? name.slice(staged.length) : name;
+}
+
+/**
  * A macOS `.app` build's bundled apps (`Contents/Resources/apps`) carry this file, naming
  * the build that wrote them; `macos-bundle.ts` copies the apps out whenever it differs from
  * the copy already installed. Written by `exe-bundle.js`.
@@ -117,8 +132,9 @@ function embeddedUnder(prefix: string, root: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const file of Bun.embeddedFiles) {
     const name = (file as File).name;
-    if (!name.startsWith(`${prefix}/`)) continue;
-    out[name.slice(prefix.length + 1)] = `${root}/${name}`;
+    const key = embeddedAssetKey(name);
+    if (!key.startsWith(`${prefix}/`)) continue;
+    out[key.slice(prefix.length + 1)] = `${root}/${name}`;
   }
   return out;
 }

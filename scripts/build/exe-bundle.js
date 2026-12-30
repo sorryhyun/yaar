@@ -4,7 +4,7 @@
  *
  * Usage:
  *   bun scripts/build/exe-bundle.js --target windows [--require-webview]
- *   bun scripts/build/exe-bundle.js --target linux
+ *   bun scripts/build/exe-bundle.js --target linux [--aot]
  *   bun scripts/build/exe-bundle.js --target macos [--require-webview]
  *
  * `--arch` defaults to this machine's for linux and macos (so a macOS build on Apple
@@ -16,6 +16,11 @@
  * binary then opens Chrome/Edge like the linux target — unless `--require-webview` makes it
  * an error, which is how the release job stops a binary shipping without its window. On a
  * macOS host the build also wraps the binary in `dist/YAAR.app`, signed ad hoc.
+ *
+ * `--aot` compiles the server to machine code instead of bytecode: faster boot and less
+ * memory, for a slower build. It needs Bun >= 1.5.0 and builds only for the host's own
+ * platform and arch, so the release, which cross-compiles, does not use it. See
+ * docs/reference/release_process.md.
  *
  * The three asset trees — the built frontend, the prebundled `@bundled/*` libraries, and
  * the onnxruntime-web artifacts — ride inside the binary via `bun build --compile --asset`,
@@ -45,7 +50,9 @@ import {
 import { basename, join, dirname, relative } from 'path';
 import { fileURLToPath } from 'url';
 
-import { BUNDLED_APPS_STAMP, EMBEDDED_ASSET_DIRS } from '../../packages/server/src/exe-assets.ts';
+import {
+  BUNDLED_APPS_STAMP, EMBEDDED_ASSET_DIRS, EXE_ASSETS_STAGING,
+} from '../../packages/server/src/exe-assets.ts';
 import { webviewLibraryPath } from './webview-native.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -77,6 +84,14 @@ const key = `${target}-${arch}`;
 const bunTarget = bunTargets[key];
 if (!bunTarget) {
   console.error(`Invalid target/arch: ${key}. Valid combinations: ${Object.keys(bunTargets).join(', ')}`);
+  process.exit(1);
+}
+
+// An older Bun ignores the flag it does not know and writes a binary with neither machine
+// code nor bytecode, so nothing but this check would say the build was not AOT.
+const aot = args.includes('--aot');
+if (aot && !Bun.semver.satisfies(Bun.version, '>=1.5.0')) {
+  console.error(`--aot needs Bun >= 1.5.0; this is ${Bun.version}.`);
   process.exit(1);
 }
 
@@ -173,7 +188,7 @@ try {
 // directory — `--asset` skips a symlink it encounters while walking one. Both are free;
 // nothing here copies ~38MB of onnxruntime on every build.
 
-const assetsDir = join(rootDir, 'dist', '.exe-assets');
+const assetsDir = join(rootDir, EXE_ASSETS_STAGING);
 rmSync(assetsDir, { recursive: true, force: true });
 mkdirSync(assetsDir, { recursive: true });
 
@@ -262,12 +277,16 @@ const buildArgs = [
   `--target=${bunTarget}`,
   `--outfile=${relative(rootDir, outfile)}`,
   '--minify',
+  // `--aot-allow-code-from-disk`: extracting an app's protocol runs the app in a Worker from
+  // a file written at that moment (protocol/fold-schemas.ts), which an AOT binary otherwise
+  // refuses to load.
+  //
   // Bytecode moves parse+compile of the server bundle to build time. Cross-compiling it
   // needed Bun >= 1.4.1 (before that it broke to/from windows-x64 on macOS and Linux),
   // and this script cross-compiles all three shipped targets from one machine — hence
   // the `engines.bun` floor. The cache format is platform-independent as of the same
   // release, so two builds of one input are byte-identical whatever built them.
-  '--bytecode',
+  ...(aot ? ['--aot', '--aot-allow-code-from-disk'] : ['--bytecode']),
   // ESM, not the CommonJS `--bytecode` emits by default. Two reasons, both Bun >= 1.4.3:
   // an ESM binary embeds a pre-resolved module graph and loads every bundled module in one
   // pass, and it keeps `import.meta.dir`/`url` on the executable's virtual mount — the
