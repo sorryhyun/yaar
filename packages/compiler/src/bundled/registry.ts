@@ -167,6 +167,12 @@ export const GATED_BUNDLED_LIBRARIES = Object.freeze(
  * Bun.resolveSync() uses runtime (node/bun) conditions, which for packages like
  * solid-js resolves to the SSR build (dist/server.js) instead of the browser build
  * (dist/solid.js). This helper reads the exports map and picks the browser condition.
+ *
+ * A package with no exports map answers with its `module` field instead. Bun.resolveSync()
+ * would take `main`, and a CommonJS entry prebundles to an artifact whose only export is
+ * `default` — so `import { html } from '@bundled/diff2html'` compiled in dev, where the
+ * package is an inner module, and failed in the exe. With an exports map `module` is never
+ * consulted: solid-js's points at the SSR build.
  */
 export function resolveBrowserEntry(npmName: string, fromDir: string): string | null {
   // Split 'solid-js/web' → pkg='solid-js', subpath='./web'
@@ -180,6 +186,10 @@ export function resolveBrowserEntry(npmName: string, fromDir: string): string | 
     const pkgJsonPath = Bun.resolveSync(`${pkgName}/package.json`, fromDir);
     const pkgDir = toForwardSlash(dirname(pkgJsonPath));
     const pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf-8'));
+
+    if (!pkgJson.exports && subpath === '.' && typeof pkgJson.module === 'string') {
+      return toForwardSlash(join(pkgDir, pkgJson.module));
+    }
 
     const exportEntry = pkgJson.exports?.[subpath];
     if (!exportEntry) return null;

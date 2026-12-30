@@ -57,6 +57,21 @@ function declaresDefaultExport(name: string): boolean {
   return /^\s*export\s+(default\b|=|\{[^}]*\bdefault\b)/m.test(block);
 }
 
+/**
+ * Libraries whose artifact exports nothing but `default`, and why that is right.
+ *
+ * Any other default-only artifact is a CommonJS entry that lost its named exports in the
+ * prebundle: `import { html } from '@bundled/diff2html'` typechecked, compiled in dev, and
+ * failed in the exe, because `main` (CommonJS) was prebundled instead of `module`.
+ */
+const DEFAULT_ONLY = new Set([
+  'solid-js/html', // the tagged template is its one export
+  'dompurify', // likewise, the sanitizer
+  // CommonJS is all these two publish; import the default and read members off it.
+  'matter-js',
+  'prismjs',
+]);
+
 // Each case pays for a real prebundle (some libraries are megabytes) plus a
 // consumer Bun.build(). Big libs (mermaid, three, mammoth) dominate the cost.
 setDefaultTimeout(120_000);
@@ -72,6 +87,10 @@ describe('prebundle completeness', () => {
     test(`@bundled/${name}: prebundled artifact's exports all resolve`, async () => {
       const code = await prebundleLibrary(name);
       expect(code.length).toBeGreaterThan(0);
+
+      const { exports } = new Bun.Transpiler({ loader: 'js' }).scan(code);
+      const defaultOnly = exports.length === 1 && exports[0] === 'default';
+      expect(defaultOnly).toBe(DEFAULT_ONLY.has(name));
 
       const dir = await mkdtemp(join(tmpdir(), 'yaar-prebundle-'));
       try {
