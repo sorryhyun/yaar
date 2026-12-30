@@ -63,7 +63,7 @@ function isExeMode(): boolean {
 /**
  * Resolve an npm package to a browser build under `node_modules`, or null.
  *
- * The ladder is `resolveBrowserEntry` (reads the exports map) then
+ * The ladder is `resolveBrowserEntry` (reads package.json) then
  * `Bun.resolveSync` (runtime conditions), and the SSR rejection between them is
  * why it belongs in one place: on Windows the first step can fail while the
  * second picks the node condition, handing an app `solid-js/dist/server.js` — a
