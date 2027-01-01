@@ -1,6 +1,6 @@
 # Release Process, CI Tiers, and Branch Protection
 
-**Source:** `.github/workflows/checks.yml`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/release-draft-check.yml`, `scripts/release/`, `packages/server/src/config/env.ts`
+**Source:** `.github/workflows/checks.yml`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/release-draft-check.yml`, `.github/workflows/aot-check.yml`, `scripts/build/smoke-exe.ts`, `scripts/release/`, `packages/server/src/config/env.ts`
 
 How a change travels from `dev` to a published release, and which checks guard each step.
 
@@ -47,8 +47,8 @@ already carries a green `ci / check` from its `dev` run. Note that push satisfie
   disagrees with the tag.
 - On publish, `release.yml`'s `resolve` pins the tag's SHA and re-asserts the version → `verify`
   runs `checks.yml` with `full: true` against that SHA (a draft may target any branch or SHA, so
-  the released commit is not necessarily ruleset-gated) → `release` builds and smoke-tests the
-  artifacts, then publishes a `SHA256SUMS` manifest alongside them.
+  the released commit is not necessarily ruleset-gated) → `release` builds the artifacts, boots the
+  Linux x64 one and has it compile every app (`scripts/build/smoke-exe.ts`), then publishes a `SHA256SUMS` manifest alongside them.
 - Alongside them, `android` builds the Android host APK (`hosts/android/`) as `yaar-android.apk`,
   signed with the release key. Its version is `package.json`'s (`versionCode` = major·10⁶ +
   minor·10³ + patch, which `install.sh` recomputes from the tag). The key lives in four secrets:
@@ -97,3 +97,8 @@ binary 278 → 286 MB, build 5 → 17 s. Neither an agent turn nor sustained loa
 - It cannot cross-compile, so releasing it means one runner per platform instead of the single
   Ubuntu job that builds every target today.
 - Bun marks `--aot` experimental.
+
+`.github/workflows/aot-check.yml` builds it on a native runner for each of the five shipped targets
+and runs the release's smoke test on the result: on pushes to `main`, on PRs that touch the exe
+build, and by hand. It is not a required check and blocks nothing. It pins its own Bun, and cannot
+cover an agent turn, since a runner has no provider CLI.
