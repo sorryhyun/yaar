@@ -16,7 +16,7 @@ describe('app agent model selection', () => {
   it('defaults apps without agentType to Sonnet (Astra on Codex)', async () => {
     const profile = await buildAppAgentProfile('dock');
 
-    expect(profile.model).toBe('claude-sonnet-5');
+    expect(profile.model).toBe('claude-sonnet-5-6');
     expect(claudeModelToCodex(profile.model)).toBe('gpt-6.3-astra');
     expect(profile.appStateKeys).toEqual([
       'agents',
@@ -36,7 +36,7 @@ describe('app agent model selection', () => {
   });
 
   it('maps every Claude tier to Astra — the one Codex model that takes audio', () => {
-    for (const tier of ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5', 'haiku']) {
+    for (const tier of ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'haiku']) {
       expect(claudeModelToCodex(tier)).toBe('gpt-6.3-astra');
     }
   });
