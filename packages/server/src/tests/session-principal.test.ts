@@ -150,7 +150,7 @@ describe('yaar://session/agents is tagged like the rest of the namespace', () =>
         },
         () => initRegistry().execute('list', 'yaar://session/agents'),
       );
-    expect(listAgents()).rejects.toThrow('No active session');
+    await expect(listAgents()).rejects.toThrow('No active session');
   });
 });
 

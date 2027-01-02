@@ -717,9 +717,10 @@ describe('defineApp in a compiled app', () => {
     expect(registered[0].appId).toBe('solidapp');
     expect((globalThis as any).__yaarViewCalls).toBe(1);
 
-    // One reactive runtime: solid's module body appears once in the bundle.
-    const runtimeCopies = html.split('Symbol("solid-proxy")').length - 1;
-    expect(runtimeCopies).toBe(1);
+    // One reactive runtime: solid's module body appears once in the bundle. The marker has to
+    // be code every solid app keeps (tree-shaking drops an unused `$PROXY`), and the `\d*`
+    // is for the suffix the bundler gives a second copy's name.
+    expect(html.match(/function runUpdates\d*\(/g)).toHaveLength(1);
   });
 
   test('the prebundled @bundled/yaar carries no solid runtime of its own', async () => {

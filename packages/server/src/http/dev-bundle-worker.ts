@@ -15,6 +15,7 @@
  * chunks and sourcemaps — is written to outDir by Bun.build itself.
  */
 
+import type { BunPlugin, OnResolveArgs } from 'bun';
 import { join, relative } from 'path';
 
 const [frontendSrc, outDir, reactMode] = process.argv.slice(2);
@@ -37,16 +38,16 @@ async function resolveFile(basePath: string): Promise<string> {
 }
 
 /** Resolve @/ path alias and leave CSS url() asset references external. */
-const pathAliasPlugin: import('bun').BunPlugin = {
+const pathAliasPlugin: BunPlugin = {
   name: 'frontend-resolve',
   setup(build) {
-    build.onResolve({ filter: /^@\// }, async (args) => ({
+    build.onResolve({ filter: /^@\// }, async (args: OnResolveArgs) => ({
       path: await resolveFile(join(frontendSrc, args.path.slice(2))),
     }));
 
     build.onResolve(
       { filter: /^\/.+\.(otf|ttf|woff|woff2|eot|png|jpg|jpeg|gif|svg|ico|webp)$/ },
-      (args) => ({ path: args.path, external: true }),
+      (args: OnResolveArgs) => ({ path: args.path, external: true }),
     );
   },
 };

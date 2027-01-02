@@ -197,7 +197,7 @@ describe('DohResolver', () => {
     const resolver = new DohResolver(DEFAULT_DOH_URL, 512, impl, async () => {
       throw new Error('getaddrinfo ENOTFOUND');
     });
-    expect(resolver.resolve('nowhere.example')).rejects.toThrow('ENOTFOUND');
+    await expect(resolver.resolve('nowhere.example')).rejects.toThrow('ENOTFOUND');
   });
 
   it('refuses a .invalid name without asking DoH or the system', async () => {
@@ -209,7 +209,7 @@ describe('DohResolver', () => {
       systemAsked = true;
       return '1.2.3.4';
     });
-    expect(resolver.resolve('ua-probe.invalid')).rejects.toThrow('.invalid');
+    await expect(resolver.resolve('ua-probe.invalid')).rejects.toThrow('.invalid');
     expect(calls.n).toBe(0);
     expect(systemAsked).toBe(false);
   });

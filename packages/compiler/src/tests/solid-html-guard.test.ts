@@ -24,7 +24,9 @@ describe('classifyTemplate', () => {
     ['multi-line markup', ['\n  <div>\n    ', '\n  </div>\n']],
   ];
   for (const [name, statics] of safe) {
-    test(`safe: ${name}`, () => expect(classifyTemplate(statics)).toBeNull());
+    test(`safe: ${name}`, () => {
+      expect(classifyTemplate(statics)).toBeNull();
+    });
   }
 
   const broken: Array<[string, string[], SolidHtmlDefectKind]> = [
@@ -40,7 +42,9 @@ describe('classifyTemplate', () => {
     ['empty template', [''], 'no-tag'],
   ];
   for (const [name, statics, kind] of broken) {
-    test(`broken: ${name}`, () => expect(classifyTemplate(statics)?.kind).toBe(kind));
+    test(`broken: ${name}`, () => {
+      expect(classifyTemplate(statics)?.kind).toBe(kind);
+    });
   }
 });
 
