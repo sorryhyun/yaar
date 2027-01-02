@@ -158,8 +158,11 @@ jobs:
       - name: Compile bundled apps
         run: bun run build:apps
 
+      # Nothing before this creates the root dist/: the executables arrive below.
       - name: Package bundled apps
-        run: tar -czf dist/yaar-apps.tar.gz apps
+        run: |
+          mkdir -p dist
+          tar -czf dist/yaar-apps.tar.gz apps
 
       - uses: actions/download-artifact@v4
         with:
