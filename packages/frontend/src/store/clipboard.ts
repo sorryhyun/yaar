@@ -107,12 +107,9 @@ async function encodeImage(
   maxImageBytes: number,
 ): Promise<ClipboardImagePayload | ClipboardFailure> {
   let bitmap: ImageBitmap | undefined;
-  let width = 0;
-  let height = 0;
   try {
     bitmap = await createImageBitmap(blob);
-    width = bitmap.width;
-    height = bitmap.height;
+    const { width, height } = bitmap;
 
     let out = blob;
     let downscaled = false;

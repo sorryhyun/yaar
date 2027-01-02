@@ -110,6 +110,7 @@ async function marketTokenRequest(
   } catch (err) {
     throw new Error(
       `Could not reach the marketplace to complete Google sign-in: ${(err as Error).message}`,
+      { cause: err },
     );
   }
 
@@ -310,7 +311,7 @@ export async function getIdToken(): Promise<string | null> {
     // stored token and make the next call surface a sign-in prompt instead.
     if (err instanceof ExpiredGrantError) {
       await clearCredentials();
-      throw new Error('Google session expired. Sign in again.');
+      throw new Error('Google session expired. Sign in again.', { cause: err });
     }
     throw err;
   }

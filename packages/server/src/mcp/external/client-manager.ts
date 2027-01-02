@@ -161,7 +161,7 @@ class McpClientManager {
       // Clean up partial state
       this.clients.delete(name);
       this.transports.delete(name);
-      throw new Error(`Failed to connect to MCP server "${name}": ${msg}`);
+      throw new Error(`Failed to connect to MCP server "${name}": ${msg}`, { cause: err });
     }
   }
 

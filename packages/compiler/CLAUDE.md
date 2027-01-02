@@ -17,7 +17,7 @@ bun run dev              # Watch mode
 src/
 ├── index.ts               # Barrel exports — the whole public surface, deep imports are internal
 ├── compile.ts             # Core: Bun.build() → HTML wrapper with embedded JS + SDKs; compileTests() → dist/test.html
-├── typecheck.ts           # tsc integration (loose mode, 30s timeout)
+├── typecheck.ts           # tsc integration (loose mode, 30s timeout); runs TypeScript 7 from `@typescript/native`
 ├── sandbox-tsconfig.ts    # sandboxCompilerOptions + sliceBundledTypes — the one TS view of a sandbox, shared by typecheck and references
 ├── references/
 │   ├── index.ts           # findReferences() / typeAt() host — one idle-reaped Worker, per-query timeout, `unavailable` in exe
@@ -26,7 +26,7 @@ src/
 │   └── types.ts           # FindReferencesQuery / FindReferencesResult, TypeAtQuery / TypeAtResult
 ├── config.ts              # CompilerConfig (projectRoot, isBundledExe)
 ├── paths.ts               # MODULE_ROOT / PACKAGE_ROOT / SHIMS_DIR — the one src-vs-dist derivation
-├── load-typescript.ts     # Memoized runtime `import('typescript')`, null in exe mode (YAAR_NO_TYPESCRIPT=1 forces it)
+├── load-typescript.ts     # Memoized runtime `import('typescript')`, null in exe mode (YAAR_NO_TYPESCRIPT=1 forces it). `typescript` is an alias for 6: 7 has no compatible JS API
 ├── design-tokens.ts       # YAAR_DESIGN_TOKENS_CSS + describeDesignTokens()/…Brief() (generated token reference, two tiers)
 ├── sdk-scripts.ts         # The iframe SDK scripts baked into every dist/ (getSdkScripts) + computeSdkHash() over them and the tokens
 ├── build/

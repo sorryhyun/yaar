@@ -194,7 +194,9 @@ async function extractApps(archive: string, into: string): Promise<void> {
   try {
     await new Bun.Archive(await Bun.file(archive).bytes()).extract(into);
   } catch (err) {
-    throw new Error(`Could not unpack ${APPS_ASSET}: ${err instanceof Error ? err.message : err}`);
+    throw new Error(`Could not unpack ${APPS_ASSET}: ${err instanceof Error ? err.message : err}`, {
+      cause: err,
+    });
   }
   if (!(await exists(join(into, 'apps')))) {
     throw new Error(`${APPS_ASSET} did not contain an apps/ directory.`);

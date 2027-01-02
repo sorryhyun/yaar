@@ -28,9 +28,12 @@ export interface TypecheckOptions {
 }
 
 function getTscPath(): string {
+  // TypeScript 7, the same `tsc` the package scripts run. `typescript` itself is
+  // still 6: that is where the JS API `loadTypeScript` needs lives.
+  //
   // Drive the JS entry through Bun. Spawning node_modules/.bin/tsc directly
   // under Bun can exit 0 without executing the shebang target.
-  return join(PACKAGE_ROOT, 'node_modules/typescript/lib/tsc.js');
+  return join(PACKAGE_ROOT, 'node_modules/@typescript/native/lib/tsc.js');
 }
 
 /**

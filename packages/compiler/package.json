@@ -35,6 +35,7 @@
     "@types/three": "catalog:",
     "@typescript-eslint/eslint-plugin": "catalog:",
     "@typescript-eslint/parser": "catalog:",
+    "@typescript/native": "catalog:",
     "animejs": "catalog:",
     "bun-types": "catalog:",
     "cannon-es": "catalog:",

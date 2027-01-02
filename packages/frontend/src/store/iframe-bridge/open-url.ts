@@ -437,7 +437,7 @@ export async function openExternalUrl(
   // Absolute first: the guard already resolved the href against the app's own base, so
   // a relative value here is some other sender's, and resolving it against the desktop
   // is a guess we only make when there is nothing better.
-  let parsed: URL | null = null;
+  let parsed: URL;
   try {
     parsed = new URL(raw);
   } catch {

@@ -894,7 +894,7 @@ export async function summarizeGltf(
         const si = nodes[ni].skin;
         let wb: { min: Vec3; max: Vec3 } | null = null;
         let skinned: true | undefined;
-        let changed = false;
+        let changed: boolean;
         if (si !== undefined && json.skins?.[si]) {
           const joints = json.skins[si].joints ?? [];
           changed = joints.some((j) => nodes[j] && moved(j));

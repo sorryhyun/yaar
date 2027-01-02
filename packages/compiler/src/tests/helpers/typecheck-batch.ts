@@ -37,7 +37,7 @@ import { tmpdir } from 'os';
 import { join, resolve } from 'path';
 
 const BUNDLED_TYPES = resolve(import.meta.dir, '../../bundled-types');
-const TSC_JS = resolve(import.meta.dir, '../../../node_modules/typescript/lib/tsc.js');
+const TSC_JS = resolve(import.meta.dir, '../../../node_modules/@typescript/native/lib/tsc.js');
 
 /** A fixture name has to survive being a filename and a prefix match on tsc's output. */
 const FIXTURE_NAME = /^[a-z0-9][a-z0-9-]*$/;

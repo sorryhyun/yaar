@@ -53,7 +53,7 @@ export class LocalUserBrowser extends CdpBrowserProvider {
   protected async ensureChromePort(): Promise<number> {
     if (this.connected) return this.debugPort;
     // Verify the endpoint is reachable before handing out the port.
-    let ok = false;
+    let ok: boolean;
     try {
       ok = (await fetchBrowserWsUrl(this.debugPort, 3000)) !== null;
     } catch {

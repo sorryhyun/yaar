@@ -35,6 +35,7 @@
     "@types/ws": "catalog:",
     "@typescript-eslint/eslint-plugin": "catalog:",
     "@typescript-eslint/parser": "catalog:",
+    "@typescript/native": "catalog:",
     "bun-types": "catalog:",
     "eslint": "catalog:",
     "globals": "catalog:",

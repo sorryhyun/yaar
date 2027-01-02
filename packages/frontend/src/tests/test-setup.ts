@@ -6,7 +6,9 @@
 import { GlobalWindow } from 'happy-dom';
 
 // Set up happy-dom globals for DOM testing
-const window = new GlobalWindow();
+// Frames are off by default since happy-dom 21, and without them an iframe has no
+// `contentWindow` — which the app-frame tests post from and to.
+const window = new GlobalWindow({ settings: { enableIframePageLoading: true } });
 const domGlobals = [
   'document',
   'window',
