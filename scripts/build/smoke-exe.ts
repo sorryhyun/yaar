@@ -4,7 +4,7 @@
  *
  *   bun scripts/build/smoke-exe.ts --binary dist/yaar [--apps apps]
  *
- * Used by release.yml on the artifact about to ship and by aot-check.yml on every platform,
+ * Used by build-exe.yml on every platform and by release.yml on the apps archive about to ship,
  * which is why it is a script and not shell in a workflow: it has to run on Windows too.
  *
  * Every app's `dist/` is left out of the copy, so the exe compiles them all at boot. That is

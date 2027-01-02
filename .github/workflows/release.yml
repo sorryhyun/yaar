@@ -60,51 +60,13 @@ jobs:
       ref: ${{ needs.resolve.outputs.sha }}
       full: true
 
-  # The macOS desktop window's WebView library links the system WebKit and Cocoa
-  # frameworks, so only a Mac can build it. It is one universal (arm64 + x86_64)
-  # dylib, handed to the release job, which embeds it in both macOS binaries.
-  webview-macos:
+  # The five executables, each built on a runner of its own platform (AOT cannot
+  # cross-compile) and booted there. See build-exe.yml.
+  exe:
     needs: resolve
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.resolve.outputs.sha }}
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
-
-      - run: bun scripts/build/webview-native.ts
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: webview-macos
-          path: dist/native/macos/libwebview.dylib
-          if-no-files-found: error
-
-  # The Windows desktop window's WebView2 library: MSVC (found through vswhere) and
-  # the pinned WebView2 SDK, which webview-native.ts fetches and hash-checks. Built
-  # here and handed to the release job, which embeds it in the Windows binary.
-  webview-windows:
-    needs: resolve
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.resolve.outputs.sha }}
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
-
-      - run: bun scripts/build/webview-native.ts
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: webview-windows
-          path: dist/native/windows/webview.dll
-          if-no-files-found: error
+    uses: ./.github/workflows/build-exe.yml
+    with:
+      ref: ${{ needs.resolve.outputs.sha }}
 
   # The Android host APK (hosts/android/), which install.sh offers on Termux. It has
   # to be signed with the one release key: Android refuses an update signed by any
@@ -168,7 +130,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [resolve, verify, webview-macos, webview-windows, android]
+    needs: [resolve, verify, exe, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -188,9 +150,6 @@ jobs:
       - name: Build all packages
         run: bun run --filter '*' build
 
-      - name: Prebundle libraries
-        run: bun run build:exe:libs
-
       # apps/ is NOT embedded in the binary — the exe reads it from
       # dirname(execPath)/apps at runtime. Compile every bundled app and ship the
       # folder as one platform-independent archive (apps are just HTML/JS, so a
@@ -204,14 +163,9 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: webview-windows
-          path: dist/native/windows
-
-      # --require-webview, as for macOS below.
-      - name: Build Windows x64
-        run: |
-          bun scripts/build/exe-bundle.js --target windows --arch x64 --require-webview
-          mv dist/yaar.exe dist/yaar-windows-x64.exe
+          pattern: exe-*
+          merge-multiple: true
+          path: dist
 
       - name: Sign Windows executable
         if: env.HAS_CERT == 'true'
@@ -230,44 +184,17 @@ jobs:
           mv dist/yaar-signed.exe dist/yaar-windows-x64.exe
           rm dev-cert.pfx
 
-      - name: Build Linux x64
-        run: |
-          bun scripts/build/exe-bundle.js --target linux --arch x64
-          mv dist/yaar dist/yaar-linux-x64
-
       # Boot the artifact we are about to publish, beside the apps/ extracted from the
       # archive we are about to publish, and have it serve and compile them. A green
       # typecheck says nothing about whether the embedded assets survived bundling.
       #
-      # linux-x64 is the only target the runner can execute natively; the other
-      # four come out of the same build script, so this covers the shared risk.
+      # build-exe.yml already booted every target on its own platform. What is new here is
+      # the apps archive, which is the same for all of them, so one target covers it.
       - name: Smoke test Linux x64 artifact
         run: |
           work="$(mktemp -d)"
           tar -xzf dist/yaar-apps.tar.gz -C "$work"
           bun scripts/build/smoke-exe.ts --binary dist/yaar-linux-x64 --apps "$work/apps"
-
-      - name: Build Linux arm64
-        run: |
-          bun scripts/build/exe-bundle.js --target linux --arch arm64
-          mv dist/yaar dist/yaar-linux-arm64
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: webview-macos
-          path: dist/native/macos
-
-      # --require-webview: a macOS binary without its library would still run, in
-      # Chrome, which is exactly why it must not ship that way unnoticed.
-      - name: Build macOS x64
-        run: |
-          bun scripts/build/exe-bundle.js --target macos --arch x64 --require-webview
-          mv dist/yaar dist/yaar-macos-x64
-
-      - name: Build macOS arm64 (Apple Silicon)
-        run: |
-          bun scripts/build/exe-bundle.js --target macos --arch arm64 --require-webview
-          mv dist/yaar dist/yaar-macos-arm64
 
       # A manifest of what this release actually contains, generated after every
       # artifact exists so a partially-built release cannot publish sums that

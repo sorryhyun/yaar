@@ -1,0 +1,109 @@
+name: Build Exe
+
+# The one definition of how the standalone exe is built, for every platform we ship.
+# release.yml calls it with the tagged SHA and publishes what it uploads; on its own it
+# builds and boots the same thing and uploads nothing.
+#
+# It runs on its own because release.yml runs on a tag that can no longer be deleted, which
+# is too late to learn that a platform does not boot. It is not a required check.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Commit SHA to build. Giving one also uploads each exe as an artifact.'
+        type: string
+        required: true
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .bun-version
+      - .github/workflows/build-exe.yml
+      - scripts/build/**
+      - packages/server/src/exe-*.ts
+      - packages/compiler/src/bundled/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-exe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.target }}-${{ matrix.arch }}
+    # `--aot` cannot cross-compile, so each target needs a runner of its own kind.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux, arch: x64, runner: ubuntu-latest }
+          - { target: linux, arch: arm64, runner: ubuntu-24.04-arm }
+          - { target: macos, arch: arm64, runner: macos-latest }
+          - { target: macos, arch: x64, runner: macos-15-intel }
+          - { target: windows, arch: x64, runner: windows-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      EXE: yaar-${{ matrix.target }}-${{ matrix.arch }}${{ matrix.target == 'windows' && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build all packages
+        run: bun run --filter '*' build
+
+      - name: Prebundle libraries
+        run: bun run build:exe:libs
+
+      # On macOS and Windows this also builds the native WebView library the exe embeds.
+      # --require-webview: without its library the exe would still run, in Chrome, which is
+      # exactly why it must not ship that way unnoticed.
+      - name: Build exe
+        shell: bash
+        run: |
+          bun scripts/build/exe-bundle.js --target ${{ matrix.target }} --arch ${{ matrix.arch }} --aot \
+            ${{ matrix.target != 'linux' && '--require-webview' || '' }}
+          mv dist/yaar${{ matrix.target == 'windows' && '.exe' || '' }} "dist/$EXE"
+
+      - name: Smoke test
+        shell: bash
+        run: bun scripts/build/smoke-exe.ts --binary "dist/$EXE"
+
+      # The exe is signed after this build: by install.sh on the user's Mac, by release.yml
+      # for Windows. Signing rewrites the file, and an AOT exe checks at startup that its
+      # machine code matches the runtime around it, so prove that a signed copy still boots.
+      - name: Smoke test a signed copy (macOS)
+        if: matrix.target == 'macos'
+        run: |
+          cp "dist/$EXE" dist/signed
+          codesign --force --sign - dist/signed
+          bun scripts/build/smoke-exe.ts --binary dist/signed
+
+      # A throwaway certificate: the real one stays in release.yml. Windows does not trust
+      # it, so the signature's status is not "Valid"; that the exe carries one is what counts.
+      - name: Smoke test a signed copy (Windows)
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          Copy-Item "dist/$env:EXE" dist/signed.exe
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=yaar-smoke' -CertStoreLocation Cert:\CurrentUser\My
+          Set-AuthenticodeSignature -FilePath dist/signed.exe -Certificate $cert | Out-Null
+          if (-not (Get-AuthenticodeSignature dist/signed.exe).SignerCertificate) { throw 'dist/signed.exe was not signed' }
+          bun scripts/build/smoke-exe.ts --binary dist/signed.exe
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.ref != ''
+        with:
+          name: exe-${{ matrix.target }}-${{ matrix.arch }}
+          path: dist/${{ env.EXE }}
+          if-no-files-found: error

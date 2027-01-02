@@ -18,9 +18,9 @@
  * macOS host the build also wraps the binary in `dist/YAAR.app`, signed ad hoc.
  *
  * `--aot` compiles the server to machine code instead of bytecode: faster boot and less
- * memory, for a slower build. It needs Bun >= 1.5.0 and builds only for the host's own
- * platform and arch, so the release, which cross-compiles, does not use it. See
- * docs/reference/release_process.md.
+ * memory, for a slower build. It is what a release ships. It needs Bun >= 1.5.0 and builds
+ * only for the host's own platform and arch; without it, the build is bytecode and can
+ * cross-compile. See docs/reference/release_process.md.
  *
  * The three asset trees — the built frontend, the prebundled `@bundled/*` libraries, and
  * the onnxruntime-web artifacts — ride inside the binary via `bun build --compile --asset`,
@@ -283,9 +283,9 @@ const buildArgs = [
   //
   // Bytecode moves parse+compile of the server bundle to build time. Cross-compiling it
   // needed Bun >= 1.4.1 (before that it broke to/from windows-x64 on macOS and Linux),
-  // and this script cross-compiles all three shipped targets from one machine — hence
-  // the `engines.bun` floor. The cache format is platform-independent as of the same
-  // release, so two builds of one input are byte-identical whatever built them.
+  // and this script cross-compiles without `--aot` — hence the `engines.bun` floor. The
+  // cache format is platform-independent as of the same release, so two builds of one input
+  // are byte-identical whatever built them.
   ...(aot ? ['--aot', '--aot-allow-code-from-disk'] : ['--bytecode']),
   // ESM, not the CommonJS `--bytecode` emits by default. Two reasons, both Bun >= 1.4.3:
   // an ESM binary embeds a pre-resolved module graph and loads every bundled module in one

@@ -1,6 +1,6 @@
 # Release Process, CI Tiers, and Branch Protection
 
-**Source:** `.github/workflows/checks.yml`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/release-draft-check.yml`, `.github/workflows/aot-check.yml`, `scripts/build/smoke-exe.ts`, `scripts/release/`, `packages/server/src/config/env.ts`
+**Source:** `.github/workflows/checks.yml`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/release-draft-check.yml`, `.github/workflows/build-exe.yml`, `scripts/build/smoke-exe.ts`, `scripts/release/`, `packages/server/src/config/env.ts`
 
 How a change travels from `dev` to a published release, and which checks guard each step.
 
@@ -47,8 +47,10 @@ already carries a green `ci / check` from its `dev` run. Note that push satisfie
   disagrees with the tag.
 - On publish, `release.yml`'s `resolve` pins the tag's SHA and re-asserts the version → `verify`
   runs `checks.yml` with `full: true` against that SHA (a draft may target any branch or SHA, so
-  the released commit is not necessarily ruleset-gated) → `release` builds the artifacts, boots the
-  Linux x64 one and has it compile every app (`scripts/build/smoke-exe.ts`), then publishes a `SHA256SUMS` manifest alongside them.
+  the released commit is not necessarily ruleset-gated) → `exe` builds each executable on
+  its own platform and boots it (`build-exe.yml`, below) → `release` packages the apps, signs the
+  Windows exe, boots the Linux x64 one on the packaged apps (`scripts/build/smoke-exe.ts`), then
+  publishes a `SHA256SUMS` manifest alongside them.
 - Alongside them, `android` builds the Android host APK (`hosts/android/`) as `yaar-android.apk`,
   signed with the release key. Its version is `package.json`'s (`versionCode` = major·10⁶ +
   minor·10³ + patch, which `install.sh` recomputes from the tag). The key lives in four secrets:
@@ -83,22 +85,26 @@ CI/release pin the version in `.bun-version` (via setup-bun's `bun-version-file`
 states the supported *floor*; the two are intentionally different numbers — the floor may lag the
 version CI builds with, and usually does.
 
-The floor was raised to meet the build version because the standalone exe is built with `--bytecode`, and cross-compiling that (`scripts/build/exe-bundle.js` builds all three targets from one machine) needs Bun >= 1.4.1. A later bump to `.bun-version` alone need not move the floor.
+The floor comes from the exe's bytecode build (`exe-bundle.js` without `--aot`), which cross-compiles
+and needs Bun >= 1.4.1 for that. A later bump to `.bun-version` alone need not move the floor.
 
 ### Ahead-of-time builds (`--aot`)
 
-`bun scripts/build/exe-bundle.js --target linux --aot` compiles the server to machine code instead
-of bytecode. It is opt-in and not what a release ships. On Linux x64 with Bun 1.5.0, against a
-bytecode build from the same Bun: boot to `/health` 139 → 64 ms, RSS after boot 101 → 81 MB,
-binary 278 → 286 MB, build 5 → 17 s. Neither an agent turn nor sustained load was measured.
+A release ships executables built with `exe-bundle.js --aot`, which compiles the server to machine
+code instead of bytecode. On Linux x64 with Bun 1.5.0, against a bytecode build from the same Bun:
+boot to `/health` 139 → 64 ms, RSS after boot 101 → 81 MB, binary 278 → 286 MB, build 5 → 17 s. One
+Claude turn through the browser worked on both. Sustained load was not measured.
 
-- It needs Bun >= 1.5.0, newer than `.bun-version`. The script checks, because an older Bun ignores
-  the flag instead of refusing it.
-- It cannot cross-compile, so releasing it means one runner per platform instead of the single
-  Ubuntu job that builds every target today.
-- Bun marks `--aot` experimental.
+- It cannot cross-compile, so each target is built on a runner of its own platform.
+- It needs Bun >= 1.5.0. The script checks, because an older Bun ignores the flag instead of
+  refusing it.
+- The executable has no JIT: code made at run time (`new Function`, which zod 4 uses for object
+  schemas) is interpreted, and slower than under bytecode.
+- Bun marks `--aot` experimental. To go back, drop `--aot` from `build-exe.yml`; nothing else
+  depends on it.
 
-`.github/workflows/aot-check.yml` builds it on a native runner for each of the five shipped targets
-and runs the release's smoke test on the result: on pushes to `main`, on PRs that touch the exe
-build, and by hand. It is not a required check and blocks nothing. It pins its own Bun, and cannot
-cover an agent turn, since a runner has no provider CLI.
+`.github/workflows/build-exe.yml` is the one definition of that build. `release.yml` calls it, and
+it also runs by itself on pushes to `main`, on PRs that touch the exe build or `.bun-version`, and
+by hand, so that a platform that does not boot is known before a tag exists. For macOS and Windows
+it also boots a signed copy, since signing happens after the build. It is not a required check, and
+cannot cover an agent turn, since a runner has no provider CLI.
