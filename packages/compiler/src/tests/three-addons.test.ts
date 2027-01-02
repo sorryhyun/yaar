@@ -166,20 +166,27 @@ export const isObject = (o: unknown) => o instanceof THREE.Object3D;
  * `class Object3D` in the output proves nothing here.)
  */
 describe('one three in the exe', () => {
-  const PROBE_SOURCE = `
+  const probeSource = (three: ThreeRenderer) => `
 import * as THREE from '@bundled/three';
+${three === 'webgpu' ? `import * as TSL from '@bundled/three/tsl';` : 'const TSL = null;'}
 import { BufferGeometryUtils } from '@bundled/three/addons';
 
 const merged = BufferGeometryUtils.mergeGeometries([new THREE.BoxGeometry()]);
 (globalThis as Record<string, unknown>).__threeProbe = {
   sameCore: merged instanceof THREE.BufferGeometry,
   webgpu: 'WebGPURenderer' in THREE,
+  // A second node system would hand out its own functions and classes.
+  sameNodes: TSL && Object.keys(THREE.TSL).every((k) => TSL[k] === THREE.TSL[k]),
 };
 `;
 
-  async function runAgainstPrebundles(
-    three: ThreeRenderer,
-  ): Promise<{ sameCore: boolean; webgpu: boolean }> {
+  interface Probe {
+    sameCore: boolean;
+    webgpu: boolean;
+    sameNodes: boolean | null;
+  }
+
+  async function runAgainstPrebundles(three: ThreeRenderer): Promise<Probe> {
     const dir = await mkdtemp(join(tmpdir(), 'yaar-three-exe-'));
     const globals = globalThis as Record<string, unknown>;
     try {
@@ -191,7 +198,7 @@ const merged = BufferGeometryUtils.mergeGeometries([new THREE.BoxGeometry()]);
         libs[name] = file;
       }
       const entry = join(dir, 'main.ts');
-      await Bun.write(entry, PROBE_SOURCE);
+      await Bun.write(entry, probeSource(three));
 
       globals.__YAAR_BUNDLED_LIBS = libs;
       const built = await buildAppBundle(entry, { minify: false, three });
@@ -203,7 +210,7 @@ const merged = BufferGeometryUtils.mergeGeometries([new THREE.BoxGeometry()]);
       await Bun.write(out, await built.outputs[0].text());
       globals.self ??= globalThis;
       await import(out);
-      return globals.__threeProbe as { sameCore: boolean; webgpu: boolean };
+      return globals.__threeProbe as Probe;
     } finally {
       delete globals.__YAAR_BUNDLED_LIBS;
       delete globals.__threeProbe;
@@ -212,10 +219,18 @@ const merged = BufferGeometryUtils.mergeGeometries([new THREE.BoxGeometry()]);
   }
 
   test("WebGL app: addons build on the app's own classes", async () => {
-    expect(await runAgainstPrebundles('webgl')).toEqual({ sameCore: true, webgpu: false });
+    expect(await runAgainstPrebundles('webgl')).toEqual({
+      sameCore: true,
+      webgpu: false,
+      sameNodes: null,
+    });
   });
 
-  test("WebGPU app: addons build on the WebGPU artifact's classes, not a WebGL copy", async () => {
-    expect(await runAgainstPrebundles('webgpu')).toEqual({ sameCore: true, webgpu: true });
+  test("WebGPU app: addons and tsl build on the WebGPU artifact's classes", async () => {
+    expect(await runAgainstPrebundles('webgpu')).toEqual({
+      sameCore: true,
+      webgpu: true,
+      sameNodes: true,
+    });
   });
 });

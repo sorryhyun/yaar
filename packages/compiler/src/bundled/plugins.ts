@@ -227,8 +227,8 @@ export function bundledLibraryPluginBun(
 
       // Intercept bare `three` imports from within bundled code — every
       // `examples/jsm` addon behind `@bundled/three/addons` opens with
-      // `import { ... } from 'three'`, and `three/tsl` with
-      // `import { TSL } from 'three/webgpu'`; in exe mode those artifacts have
+      // `import { ... } from 'three'`, and the prebundled `three/tsl`
+      // with `import { TSL } from 'three/webgpu'`; in exe mode those artifacts have
       // the import marked external precisely so this hook can answer it. Left to
       // Bun's default resolver it would either fail (exe: no node_modules) or
       // resolve a second copy, and a second three is a second set of classes —

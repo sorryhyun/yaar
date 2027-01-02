@@ -75,8 +75,8 @@ export function solidExternals(name: string): string[] {
  * `import { ... } from 'three'`, and an addons artifact carrying its own three
  * would hand the app a second `Mesh`/`Material`/`Object3D` — every `instanceof`
  * across the two silently false, with nothing in the build to say so.
- * `three/tsl` is the same shape one level over: it opens with
- * `import { TSL } from 'three/webgpu'`.
+ * `three/tsl` is the same shape one level over, once `threeTslPlugin` has pointed
+ * it at `three/webgpu`.
  *
  * It cannot ride in `Bun.build`'s `external` array: an entry there externalizes
  * the package *and all its subpaths*, so `'three'` would also externalize the
@@ -95,6 +95,28 @@ function threeExternalPlugin(specifier: 'three' | 'three/webgpu'): Bun.BunPlugin
 }
 
 /**
+ * Make the `three/tsl` artifact read its names off `three/webgpu`'s `TSL`.
+ *
+ * Since 0.188 three's own entry re-exports them from `./three.nodes.js`, a
+ * file `three/webgpu` also inlines. In node_modules that is one shared file; as two
+ * artifacts it is two node systems, and a graph built with one is foreign to the
+ * renderer in the other. `TSL` is the same set of names, so nothing is lost.
+ */
+const threeTslPlugin: Bun.BunPlugin = {
+  name: 'three-tsl-from-webgpu',
+  setup(build) {
+    build.onLoad({ filter: /[\\/]three\.tsl\.js$/ }, async ({ path }) => {
+      const names = new Bun.Transpiler({ loader: 'js' }).scan(await Bun.file(path).text()).exports;
+      const lines = names.map((name) => `export const ${name} = TSL.${name};`);
+      return {
+        contents: [`import { TSL } from 'three/webgpu';`, ...lines].join('\n'),
+        loader: 'js',
+      };
+    });
+  },
+};
+
+/**
  * The three entry an artifact must leave to the app, or null.
  *
  * `three` and `three/webgpu` are the two roots: each inlines `three.core.js`, and
@@ -110,7 +132,9 @@ function sharedThreeRoot(name: string): 'three' | 'three/webgpu' | null {
 /** Prebundle plugins for `name`: the Node stubs, plus shared-runtime externals. */
 function prebundlePlugins(name: string): Bun.BunPlugin[] {
   const root = sharedThreeRoot(name);
-  return root ? [nodeShimPlugin, threeExternalPlugin(root)] : [nodeShimPlugin];
+  if (!root) return [nodeShimPlugin];
+  const plugins = [nodeShimPlugin, threeExternalPlugin(root)];
+  return name === 'three/tsl' ? [...plugins, threeTslPlugin] : plugins;
 }
 
 /** Resolve the entrypoint a library is prebundled from (shim wins over the npm entry). */
