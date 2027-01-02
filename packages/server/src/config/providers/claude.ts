@@ -227,11 +227,10 @@ export const CLAUDE_STATIC_SDK_OPTIONS = {
   // event left behind and the agent reads as hung. Costs nothing: thinking is billed the
   // same under every `display` setting, which only controls visibility.
   thinking: { type: 'adaptive', display: 'summarized' },
-  // Drop the built-in commit/PR workflow instructions from the spawned CLI's
-  // system prompt. YAAR's monitor/session/app agents don't run git workflows,
-  // so the instructions are pure prompt overhead. Applies to all three tiers,
-  // since the options factory is the single per-turn source for the provider.
-  settings: { includeGitInstructions: false },
+  // No inline `settings` here: the SDK puts them on the CLI's command line unless
+  // `settingsDelivery: 'initialize'` is set, and a CLI older than 2.1.327 (YAAR does not
+  // pin one) exits at startup under that. Use `CLAUDE_ENV_OVERRIDES` where a var exists —
+  // `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS` is what drops the commit/PR instructions.
   permissionMode: 'bypassPermissions',
   allowDangerouslySkipPermissions: true,
 } satisfies Partial<SDKOptions>;
